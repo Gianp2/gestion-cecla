@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // El único alta inicial permitida es para la cuenta institucional indicada.
+    // El documento se crea automáticamente en el primer inicio de sesión válido.
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && userId == 'JQqxATARXQX5sQE3gf8wc1VD9pw1'
+        && request.auth.token.email == 'admin@cecla.com'
+        && request.resource.data.keys().hasOnly(['role'])
+        && request.resource.data.role == 'admin';
+      allow update, delete: if false;
+    }
+
+    match /courses/{courseId} {
+      allow read, write: if isAdmin();
+    }
+    match /students/{studentId} {
+      allow read, write: if isAdmin();
+    }
+    match /enrollments/{enrollmentId} {
+      allow read, write: if isAdmin();
+    }
+    match /charges/{chargeId} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

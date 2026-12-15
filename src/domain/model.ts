@@ -1,0 +1,120 @@
+export type Course = {
+  id: string;
+  name: string;
+  area: string;
+  teacher: string;
+  year: number;
+  hours: number;
+  period: string;
+  monthlyAmount: number;
+  referenceMonths: number[];
+  active: boolean;
+};
+
+export type Student = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  dni: string;
+  phone: string;
+};
+
+export type Enrollment = {
+  id: string;
+  studentId: string;
+  courseId: string;
+  year: number;
+  date: string;
+  active: boolean;
+  referenceMonths: number[];
+  monthlyAmount: number;
+};
+
+/** Each document represents one monthly amount for one student's enrollment. */
+export type Charge = {
+  id: string;
+  enrollmentId: string;
+  period: string; // YYYY-MM
+  label: string;
+  amount: number;
+  paidAmount: number;
+  updatedAt?: string;
+};
+
+export type Database = {
+  courses: Course[];
+  students: Student[];
+  enrollments: Enrollment[];
+  charges: Charge[];
+};
+
+export const emptyDatabase = (): Database => ({ courses: [], students: [], enrollments: [], charges: [] });
+export const uid = () => crypto.randomUUID();
+export const today = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+};
+export const money = (n: number) => new Intl.NumberFormat('es-AR', {
+  style: 'currency', currency: 'ARS', maximumFractionDigits: 2,
+}).format(n || 0);
+export const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export const MONTHS = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+export const MONTH_OPTIONS = MONTHS.map((label, index) => ({ value: index + 1, label }));
+export const monthLabel = (period: string) => {
+  const [year, month] = period.split('-').map(Number);
+  if (!year || !month || month < 1 || month > 12) return period;
+  return `${MONTHS[month - 1]} ${year}`;
+};
+export const monthsLabel = (months: number[]) => months.slice().sort((a, b) => a - b).map((month) => MONTHS[month - 1]).join(', ');
+
+export function paidFor(_db: Database, chargeId: string, charges?: Charge[]) {
+  const charge = (charges ?? _db.charges).find((item) => item.id === chargeId);
+  return round(Math.max(0, Math.min(charge?.amount ?? 0, charge?.paidAmount ?? 0)));
+}
+
+export function balance(_db: Database, charges: Charge[]) {
+  const total = round(charges.reduce((sum, charge) => sum + Math.max(0, charge.amount || 0), 0));
+  const paid = round(charges.reduce((sum, charge) => sum + paidFor(_db, charge.id, charges), 0));
+  const pending = round(Math.max(0, total - paid));
+  const paidCount = charges.filter((charge) => charge.amount > 0 && paidFor(_db, charge.id, charges) >= charge.amount).length;
+  const partialCount = charges.filter((charge) => paidFor(_db, charge.id, charges) > 0 && paidFor(_db, charge.id, charges) < charge.amount).length;
+  const unpaidCount = charges.filter((charge) => paidFor(_db, charge.id, charges) <= 0).length;
+  return { total, paid, pending, rate: total ? (paid / total) * 100 : 0, paidCount, partialCount, unpaidCount };
+}
+
+export const courseCharges = (db: Database, courseId: string) => db.charges.filter((charge) =>
+  db.enrollments.some((enrollment) => enrollment.id === charge.enrollmentId && enrollment.courseId === courseId),
+);
+export const studentCharges = (db: Database, studentId: string) => db.charges.filter((charge) =>
+  db.enrollments.some((enrollment) => enrollment.id === charge.enrollmentId && enrollment.studentId === studentId),
+);
+export const enrollmentCharges = (db: Database, enrollmentId: string) => db.charges.filter((charge) => charge.enrollmentId === enrollmentId);
+
+export function makeCharges(course: Course, enrollment: Enrollment): Charge[] {
+  return [...new Set(enrollment.referenceMonths)]
+    .sort((a, b) => a - b)
+    .filter((month) => month >= 1 && month <= 12)
+    .map((month) => {
+      const period = `${enrollment.year ?? course.year}-${String(month).padStart(2, '0')}`;
+      return {
+        id: uid(),
+        enrollmentId: enrollment.id,
+        period,
+        label: monthLabel(period),
+        amount: round(enrollment.monthlyAmount),
+        paidAmount: 0,
+      };
+    });
+}
+
+export function status(_db: Database, charge: Charge) {
+  const paid = paidFor(_db, charge.id);
+  if (charge.amount > 0 && paid >= charge.amount) return 'Pagada';
+  if (paid > 0) return 'Pago parcial';
+  return 'Impaga';
+}
