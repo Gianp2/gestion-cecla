@@ -349,32 +349,136 @@ function App() {
     const totals = balance(currentDb, currentDb.charges);
     const activeCourses = currentDb.courses.filter((course) => course.active);
     const activeEnrollments = currentDb.enrollments.filter((item) => item.active);
-    return <>
-      <Heading title="Panel principal" sub="Vista general de las capacitaciones, alumnos y seguimiento de pagos." action="Agregar alumno" onAction={() => open({ kind: 'student' })} />
-      <div className="metrics">
-        <Metric label="Cursos activos" value={String(activeCourses.length)} icon={<GraduationCap />} detail={`${currentDb.courses.length} capacitaciones cargadas`} />
-        <Metric label="Alumnos" value={String(currentDb.students.length)} icon={<Users />} detail={`${activeEnrollments.length} inscripciones activas`} />
-        <Metric label="Importe pagado" value={money(totals.paid)} icon={<Wallet />} detail={`${totals.rate.toFixed(1)}% del total previsto`} />
-        <Metric label="Saldo pendiente" value={money(totals.pending)} icon={<Clock />} detail={`${totals.unpaidCount} meses sin registrar pago`} />
+    const hasCharges = currentDb.charges.length > 0;
+
+    return <div className="dashboard-screen">
+      <Heading
+        title="Panel principal"
+        sub="Resumen general de la gestión institucional."
+        action="Agregar alumno"
+        onAction={() => open({ kind: 'student' })}
+      />
+
+      <div className="dashboard-metrics">
+        <Metric
+          label="Cursos activos"
+          value={String(activeCourses.length)}
+          icon={<GraduationCap />}
+          detail={`${currentDb.courses.length} capacitaciones`}
+        />
+        <Metric
+          label="Alumnos"
+          value={String(currentDb.students.length)}
+          icon={<Users />}
+          detail={`${activeEnrollments.length} inscripciones activas`}
+        />
+        <Metric
+          label="Importe pagado"
+          value={money(totals.paid)}
+          icon={<Wallet />}
+          detail={`${totals.rate.toFixed(1)}% del total previsto`}
+        />
+        <Metric
+          label="Saldo pendiente"
+          value={money(totals.pending)}
+          icon={<Clock />}
+          detail={`${totals.unpaidCount} cuotas sin pagar`}
+        />
       </div>
-      <div className="chart-grid">
-        <div className="panel chart-panel"><div className="panel-heading"><div><h2>Estado general</h2><p>Distribución de importes registrados.</p></div></div>
-          {currentDb.charges.length ? <><div className="donut"><ResponsiveContainer width="100%" height={230}><PieChart><Pie data={[{ name: 'Pagado', value: totals.paid }, { name: 'Pendiente', value: totals.pending }]} dataKey="value" innerRadius={67} outerRadius={94} paddingAngle={2}><Cell fill="#17477b" /><Cell fill="#e4eaf1" /></Pie><Tooltip formatter={(value: number) => money(value)} /></PieChart></ResponsiveContainer><div className="donut-label"><strong>{totals.rate.toFixed(0)}%</strong><span>Pagado</span></div></div><div className="legend"><span><i /> Pagado {money(totals.paid)}</span><span><i /> Pendiente {money(totals.pending)}</span></div></> : <Empty text="El balance aparecerá cuando se registren alumnos y sus meses de referencia." />}
+
+      <section className="dashboard-overview panel">
+        <div className="dashboard-overview-main">
+          <div className="dashboard-chart-block">
+            <div className="dashboard-section-heading">
+              <span className="eyebrow">FINANZAS</span>
+              <h2>Balance general</h2>
+              <p>Estado de los pagos registrados.</p>
+            </div>
+            <div className="donut dashboard-donut">
+              {hasCharges ? (
+                <ResponsiveContainer width="100%" height={168}>
+                  <PieChart>
+                    <Pie
+                      data={[
+                        { name: 'Pagado', value: totals.paid },
+                        { name: 'Pendiente', value: totals.pending },
+                      ]}
+                      dataKey="value"
+                      innerRadius={53}
+                      outerRadius={72}
+                      paddingAngle={2}
+                    >
+                      <Cell fill="#17477b" />
+                      <Cell fill="#e4eaf1" />
+                    </Pie>
+                    <Tooltip formatter={(value: number) => money(value)} />
+                  </PieChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="dashboard-donut-placeholder" />
+              )}
+              <div className="donut-label">
+                <strong>{totals.rate.toFixed(0)}%</strong>
+                <span>Pagado</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="dashboard-finance">
+            <div className="dashboard-section-heading">
+              <span className="eyebrow">RESUMEN</span>
+              <h2>Estado financiero</h2>
+              <p>Importes acumulados de todos los cursos.</p>
+            </div>
+
+            <div className="dashboard-balance-grid">
+              <div>
+                <small>Total previsto</small>
+                <strong>{money(totals.total)}</strong>
+              </div>
+              <div>
+                <small>Importe pagado</small>
+                <strong className="dashboard-paid">{money(totals.paid)}</strong>
+              </div>
+              <div>
+                <small>Saldo pendiente</small>
+                <strong className="dashboard-pending">{money(totals.pending)}</strong>
+              </div>
+            </div>
+
+            <div className="dashboard-progress">
+              <div className="dashboard-progress-label">
+                <span>Avance de pagos</span>
+                <b>{totals.rate.toFixed(1)}%</b>
+              </div>
+              <Progress value={totals.rate} />
+            </div>
+
+            {!hasCharges && (
+              <p className="dashboard-empty-note">
+                El balance se actualizará cuando se carguen alumnos y se registren sus pagos.
+              </p>
+            )}
+          </div>
         </div>
-        <div className="panel chart-panel"><div className="panel-heading"><div><h2>Balance por curso</h2><p>Comparación de pagos registrados por capacitación.</p></div></div>
-          {currentDb.charges.length ? <ResponsiveContainer width="100%" height={280}><BarChart data={currentDb.courses.map((course) => ({ name: course.name, ...balance(currentDb, courseCharges(currentDb, course.id)) }))} margin={{ left: 5, right: 10, bottom: 8 }}><CartesianGrid vertical={false} stroke="#edf1f6" /><XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} /><YAxis tick={{ fontSize: 10 }} tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => money(value)} /><Bar dataKey="paid" name="Pagado" fill="#17477b" radius={[5, 5, 0, 0]} /><Bar dataKey="pending" name="Pendiente" fill="#d9e2ef" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <Empty text="La comparativa se completará automáticamente a medida que se registren pagos." />}
+
+        <div className="dashboard-shortcuts">
+          <span className="dashboard-shortcuts-label">Accesos rápidos</span>
+          <button className="dashboard-shortcut" onClick={() => nav('/cursos')}>
+            <GraduationCap size={17} /><span>Cursos</span><ArrowUpRight size={14} />
+          </button>
+          <button className="dashboard-shortcut" onClick={() => nav('/alumnos')}>
+            <Users size={17} /><span>Alumnos</span><ArrowUpRight size={14} />
+          </button>
+          <button className="dashboard-shortcut" onClick={() => nav('/cuotas')}>
+            <Wallet size={17} /><span>Estado de cuotas</span><ArrowUpRight size={14} />
+          </button>
+          <button className="dashboard-shortcut" onClick={() => nav('/balance')}>
+            <ChartPie size={17} /><span>Balances</span><ArrowUpRight size={14} />
+          </button>
         </div>
-      </div>
-      <div className="panel section"><div className="section-head"><div><h2>Capacitaciones</h2><p>Accedé a los cursos y consultá sus registros.</p></div><button onClick={() => nav('/cursos')}>Ver cursos <ArrowUpRight size={15} /></button></div>
-        {currentDb.courses.length ? currentDb.courses.filter((course) => course.active).map((course) => {
-          const result = balance(currentDb, courseCharges(currentDb, course.id));
-          const count = currentDb.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
-          return <div className="course-row clickable-row" key={course.id} onClick={() => nav(`/cursos/${course.id}`)} role="link" tabIndex={0} onKeyDown={(event) => event.key === 'Enter' && nav(`/cursos/${course.id}`)}>
-            <div className="course-icon"><GraduationCap /></div><div className="course-row-main"><b>{course.name}</b><small>{count} alumnos · {course.period}</small></div><div className="row-progress"><Progress value={result.rate} /><small>{result.rate.toFixed(1)}% pagado</small></div><b className="course-row-amount">{money(result.paid)}</b>
-          </div>;
-        }) : <Empty text="No hay capacitaciones activas." />}
-      </div>
-    </>;
+      </section>
+    </div>;
   }
 
   function Courses() {
