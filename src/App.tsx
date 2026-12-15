@@ -251,10 +251,15 @@ function App() {
   if (loadError) return <div className="connection-error"><img src="/cecla-logo.webp" alt="CECLA" /><h1>No se pudo cargar la información</h1><p>{loadError}</p><p>Verificá que Firestore esté creado y que las reglas permitan el acceso a tu cuenta administradora.</p><button className="primary" onClick={() => window.location.reload()}><RefreshCw size={16} /> Reintentar</button><button onClick={() => signOut(auth)}>Cerrar sesión</button></div>;
   if (!db) return <div className="loading-screen">Cargando datos…</div>;
 
+  // Alias no nulos para que TypeScript conserve el estrechamiento dentro de
+  // los componentes y callbacks declarados en este ámbito.
+  const currentUser = authUser;
+  const currentDb = db;
+
   async function commit(next: Database, message: string) {
     try {
       setSaving(true);
-      await repository.save(next, db);
+      await repository.save(next, currentDb);
       setDb(next); setDialog(null); setNotice(message);
     } catch (reason) {
       setNotice(`No se pudo guardar en Firebase: ${reason instanceof Error ? reason.message : 'Error desconocido'}`);
@@ -263,41 +268,41 @@ function App() {
 
   const open = (item: Dialog) => setDialog(item);
   const close = () => setDialog(null);
-  const courseName = (id: string) => db.courses.find((course) => course.id === id)?.name || 'Curso';
-  const getStudentName = (id: string) => studentName(db.students.find((student) => student.id === id));
-  const owner = (charge: Charge) => db.enrollments.find((enrollment) => enrollment.id === charge.enrollmentId);
+  const courseName = (id: string) => currentDb.courses.find((course) => course.id === id)?.name || 'Curso';
+  const getStudentName = (id: string) => studentName(currentDb.students.find((student) => student.id === id));
+  const owner = (charge: Charge) => currentDb.enrollments.find((enrollment) => enrollment.id === charge.enrollmentId);
 
   function deleteCourse(course: Course) {
-    const enrollments = db.enrollments.filter((item) => item.courseId === course.id);
+    const enrollments = currentDb.enrollments.filter((item) => item.courseId === course.id);
     const enrollmentIds = new Set(enrollments.map((item) => item.id));
-    const charges = db.charges.filter((item) => enrollmentIds.has(item.enrollmentId));
+    const charges = currentDb.charges.filter((item) => enrollmentIds.has(item.enrollmentId));
     if (!confirm(`¿Eliminar “${course.name}”? También se eliminarán ${enrollments.length} inscripciones y ${charges.length} registros mensuales asociados. Esta acción no se puede deshacer.`)) return;
     void commit({
-      ...db,
-      courses: db.courses.filter((item) => item.id !== course.id),
-      enrollments: db.enrollments.filter((item) => item.courseId !== course.id),
-      charges: db.charges.filter((item) => !enrollmentIds.has(item.enrollmentId)),
+      ...currentDb,
+      courses: currentDb.courses.filter((item) => item.id !== course.id),
+      enrollments: currentDb.enrollments.filter((item) => item.courseId !== course.id),
+      charges: currentDb.charges.filter((item) => !enrollmentIds.has(item.enrollmentId)),
     }, 'Curso eliminado correctamente.');
     nav('/cursos');
   }
 
   function deleteStudent(student: Student) {
-    const enrollments = db.enrollments.filter((item) => item.studentId === student.id);
+    const enrollments = currentDb.enrollments.filter((item) => item.studentId === student.id);
     const enrollmentIds = new Set(enrollments.map((item) => item.id));
     if (!confirm(`¿Eliminar a ${studentName(student)} y todos sus registros de inscripción y cuotas? Esta acción no se puede deshacer.`)) return;
     void commit({
-      ...db,
-      students: db.students.filter((item) => item.id !== student.id),
-      enrollments: db.enrollments.filter((item) => item.studentId !== student.id),
-      charges: db.charges.filter((item) => !enrollmentIds.has(item.enrollmentId)),
+      ...currentDb,
+      students: currentDb.students.filter((item) => item.id !== student.id),
+      enrollments: currentDb.enrollments.filter((item) => item.studentId !== student.id),
+      charges: currentDb.charges.filter((item) => !enrollmentIds.has(item.enrollmentId)),
     }, 'Alumno eliminado correctamente.');
     nav('/alumnos');
   }
 
   function saveEnrollment(enrollment: Enrollment) {
-    const course = db.courses.find((item) => item.id === enrollment.courseId);
+    const course = currentDb.courses.find((item) => item.id === enrollment.courseId);
     if (!course) return;
-    const existingCharges = db.charges.filter((charge) => charge.enrollmentId === enrollment.id);
+    const existingCharges = currentDb.charges.filter((charge) => charge.enrollmentId === enrollment.id);
     const selectedPeriods = new Set(enrollment.referenceMonths.map((month) => `${enrollment.year}-${String(month).padStart(2, '0')}`));
     const removedPaid = existingCharges.filter((charge) => !selectedPeriods.has(charge.period) && charge.paidAmount > 0);
     if (removedPaid.length) {
@@ -313,11 +318,11 @@ function App() {
       }
       return makeCharges(course, { ...enrollment, referenceMonths: [month] })[0];
     });
-    const nextCharges = db.charges.filter((charge) => charge.enrollmentId !== enrollment.id).concat(nextMonthlyCharges);
-    const nextEnrollments = db.enrollments.some((item) => item.id === enrollment.id)
-      ? db.enrollments.map((item) => item.id === enrollment.id ? enrollment : item)
-      : [...db.enrollments, enrollment];
-    void commit({ ...db, enrollments: nextEnrollments, charges: nextCharges }, 'Inscripción y meses de referencia guardados.');
+    const nextCharges = currentDb.charges.filter((charge) => charge.enrollmentId !== enrollment.id).concat(nextMonthlyCharges);
+    const nextEnrollments = currentDb.enrollments.some((item) => item.id === enrollment.id)
+      ? currentDb.enrollments.map((item) => item.id === enrollment.id ? enrollment : item)
+      : [...currentDb.enrollments, enrollment];
+    void commit({ ...currentDb, enrollments: nextEnrollments, charges: nextCharges }, 'Inscripción y meses de referencia guardados.');
   }
 
   function ChargeTable({ charges }: { charges: Charge[] }) {
@@ -327,13 +332,13 @@ function App() {
       <tbody>{sorted.map((charge) => {
         const enrollment = owner(charge);
         if (!enrollment) return null;
-        const paid = paidFor(db, charge.id);
-        const student = db.students.find((item) => item.id === enrollment.studentId);
+        const paid = paidFor(currentDb, charge.id);
+        const student = currentDb.students.find((item) => item.id === enrollment.studentId);
         return <tr key={charge.id}>
           <td><b>{studentName(student)}</b><small>DNI {student?.dni || '—'}</small></td>
           <td>{courseName(enrollment.courseId)}</td><td>{charge.label || monthLabel(charge.period)}</td>
           <td>{money(charge.amount)}</td><td>{money(paid)}</td><td>{money(Math.max(0, charge.amount - paid))}</td>
-          <td><Pill value={status(db, charge)} /></td>
+          <td><Pill value={status(currentDb, charge)} /></td>
           <td><button className="table-action" onClick={() => open({ kind: 'charge', charge })}><Edit3 size={14} /> Actualizar</button></td>
         </tr>;
       })}</tbody>
@@ -341,29 +346,29 @@ function App() {
   }
 
   function Dashboard() {
-    const totals = balance(db, db.charges);
-    const activeCourses = db.courses.filter((course) => course.active);
-    const activeEnrollments = db.enrollments.filter((item) => item.active);
+    const totals = balance(currentDb, currentDb.charges);
+    const activeCourses = currentDb.courses.filter((course) => course.active);
+    const activeEnrollments = currentDb.enrollments.filter((item) => item.active);
     return <>
       <Heading title="Panel principal" sub="Vista general de las capacitaciones, alumnos y seguimiento de pagos." action="Agregar alumno" onAction={() => open({ kind: 'student' })} />
       <div className="metrics">
-        <Metric label="Cursos activos" value={String(activeCourses.length)} icon={<GraduationCap />} detail={`${db.courses.length} capacitaciones cargadas`} />
-        <Metric label="Alumnos" value={String(db.students.length)} icon={<Users />} detail={`${activeEnrollments.length} inscripciones activas`} />
+        <Metric label="Cursos activos" value={String(activeCourses.length)} icon={<GraduationCap />} detail={`${currentDb.courses.length} capacitaciones cargadas`} />
+        <Metric label="Alumnos" value={String(currentDb.students.length)} icon={<Users />} detail={`${activeEnrollments.length} inscripciones activas`} />
         <Metric label="Importe pagado" value={money(totals.paid)} icon={<Wallet />} detail={`${totals.rate.toFixed(1)}% del total previsto`} />
         <Metric label="Saldo pendiente" value={money(totals.pending)} icon={<Clock />} detail={`${totals.unpaidCount} meses sin registrar pago`} />
       </div>
       <div className="chart-grid">
         <div className="panel chart-panel"><div className="panel-heading"><div><h2>Estado general</h2><p>Distribución de importes registrados.</p></div></div>
-          {db.charges.length ? <><div className="donut"><ResponsiveContainer width="100%" height={230}><PieChart><Pie data={[{ name: 'Pagado', value: totals.paid }, { name: 'Pendiente', value: totals.pending }]} dataKey="value" innerRadius={67} outerRadius={94} paddingAngle={2}><Cell fill="#17477b" /><Cell fill="#e4eaf1" /></Pie><Tooltip formatter={(value: number) => money(value)} /></PieChart></ResponsiveContainer><div className="donut-label"><strong>{totals.rate.toFixed(0)}%</strong><span>Pagado</span></div></div><div className="legend"><span><i /> Pagado {money(totals.paid)}</span><span><i /> Pendiente {money(totals.pending)}</span></div></> : <Empty text="El balance aparecerá cuando se registren alumnos y sus meses de referencia." />}
+          {currentDb.charges.length ? <><div className="donut"><ResponsiveContainer width="100%" height={230}><PieChart><Pie data={[{ name: 'Pagado', value: totals.paid }, { name: 'Pendiente', value: totals.pending }]} dataKey="value" innerRadius={67} outerRadius={94} paddingAngle={2}><Cell fill="#17477b" /><Cell fill="#e4eaf1" /></Pie><Tooltip formatter={(value: number) => money(value)} /></PieChart></ResponsiveContainer><div className="donut-label"><strong>{totals.rate.toFixed(0)}%</strong><span>Pagado</span></div></div><div className="legend"><span><i /> Pagado {money(totals.paid)}</span><span><i /> Pendiente {money(totals.pending)}</span></div></> : <Empty text="El balance aparecerá cuando se registren alumnos y sus meses de referencia." />}
         </div>
         <div className="panel chart-panel"><div className="panel-heading"><div><h2>Balance por curso</h2><p>Comparación de pagos registrados por capacitación.</p></div></div>
-          {db.charges.length ? <ResponsiveContainer width="100%" height={280}><BarChart data={db.courses.map((course) => ({ name: course.name, ...balance(db, courseCharges(db, course.id)) }))} margin={{ left: 5, right: 10, bottom: 8 }}><CartesianGrid vertical={false} stroke="#edf1f6" /><XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} /><YAxis tick={{ fontSize: 10 }} tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => money(value)} /><Bar dataKey="paid" name="Pagado" fill="#17477b" radius={[5, 5, 0, 0]} /><Bar dataKey="pending" name="Pendiente" fill="#d9e2ef" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <Empty text="La comparativa se completará automáticamente a medida que se registren pagos." />}
+          {currentDb.charges.length ? <ResponsiveContainer width="100%" height={280}><BarChart data={currentDb.courses.map((course) => ({ name: course.name, ...balance(currentDb, courseCharges(currentDb, course.id)) }))} margin={{ left: 5, right: 10, bottom: 8 }}><CartesianGrid vertical={false} stroke="#edf1f6" /><XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} /><YAxis tick={{ fontSize: 10 }} tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => money(value)} /><Bar dataKey="paid" name="Pagado" fill="#17477b" radius={[5, 5, 0, 0]} /><Bar dataKey="pending" name="Pendiente" fill="#d9e2ef" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <Empty text="La comparativa se completará automáticamente a medida que se registren pagos." />}
         </div>
       </div>
       <div className="panel section"><div className="section-head"><div><h2>Capacitaciones</h2><p>Accedé a los cursos y consultá sus registros.</p></div><button onClick={() => nav('/cursos')}>Ver cursos <ArrowUpRight size={15} /></button></div>
-        {db.courses.length ? db.courses.filter((course) => course.active).map((course) => {
-          const result = balance(db, courseCharges(db, course.id));
-          const count = db.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
+        {currentDb.courses.length ? currentDb.courses.filter((course) => course.active).map((course) => {
+          const result = balance(currentDb, courseCharges(currentDb, course.id));
+          const count = currentDb.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
           return <div className="course-row clickable-row" key={course.id} onClick={() => nav(`/cursos/${course.id}`)} role="link" tabIndex={0} onKeyDown={(event) => event.key === 'Enter' && nav(`/cursos/${course.id}`)}>
             <div className="course-icon"><GraduationCap /></div><div className="course-row-main"><b>{course.name}</b><small>{count} alumnos · {course.period}</small></div><div className="row-progress"><Progress value={result.rate} /><small>{result.rate.toFixed(1)}% pagado</small></div><b className="course-row-amount">{money(result.paid)}</b>
           </div>;
@@ -375,14 +380,14 @@ function App() {
   function Courses() {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState('all');
-    const filtered = db.courses.filter((course) => match(query, course.name, course.teacher, course.area)
+    const filtered = currentDb.courses.filter((course) => match(query, course.name, course.teacher, course.area)
       && (filter === 'all' || course.active === (filter === 'active'))).sort((a, b) => a.name.localeCompare(b.name));
     return <>
       <Heading title="Cursos" sub="Administrá las 18 capacitaciones, sus períodos y los meses que se tomarán como referencia." action="Nuevo curso" onAction={() => open({ kind: 'course' })} />
       <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar por curso, área o docente…" /><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todos los estados</option><option value="active">Activos</option><option value="archived">Archivados</option></select></div>
       {filtered.length ? <div className="course-grid">{filtered.map((course) => {
-        const result = balance(db, courseCharges(db, course.id));
-        const students = db.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
+        const result = balance(currentDb, courseCharges(currentDb, course.id));
+        const students = currentDb.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
         return <article className="panel course-card" key={course.id}>
           <div className="card-top"><div className="course-icon"><GraduationCap /></div><Pill value={course.active ? 'Activo' : 'Archivado'} /></div>
           <small className="eyebrow">{course.area} · {course.year}</small><h2>{course.name}</h2>
@@ -398,41 +403,41 @@ function App() {
 
   function CourseDetail() {
     const { id } = useParams();
-    const course = db.courses.find((item) => item.id === id);
+    const course = currentDb.courses.find((item) => item.id === id);
     if (!course) return <Empty text="No encontramos el curso solicitado." action="Volver a cursos" onAction={() => nav('/cursos')} />;
-    const result = balance(db, courseCharges(db, course.id));
-    const enrollments = db.enrollments.filter((item) => item.courseId === course.id);
+    const result = balance(currentDb, courseCharges(currentDb, course.id));
+    const enrollments = currentDb.enrollments.filter((item) => item.courseId === course.id);
     return <>
       <button className="back" onClick={() => nav('/cursos')}><ArrowLeft size={16} /> Volver a cursos</button>
       <Heading title={course.name} sub={`${course.area} · ${course.period} · Ciclo ${course.year}`} action="Inscribir alumno" onAction={() => open({ kind: 'enrollment', courseId: course.id })} />
-      <div className="toolbar"><button onClick={() => open({ kind: 'course', item: course })}><Edit3 size={15} /> Editar curso</button><button onClick={() => void commit({ ...db, courses: db.courses.map((item) => item.id === course.id ? { ...item, active: !item.active } : item) }, 'Estado del curso actualizado.')}><Archive size={15} />{course.active ? 'Archivar' : 'Reactivar'}</button><button className="danger-button" onClick={() => deleteCourse(course)}><Trash2 size={15} /> Eliminar curso</button><Pill value={course.active ? 'Activo' : 'Archivado'} /></div>
+      <div className="toolbar"><button onClick={() => open({ kind: 'course', item: course })}><Edit3 size={15} /> Editar curso</button><button onClick={() => void commit({ ...currentDb, courses: currentDb.courses.map((item) => item.id === course.id ? { ...item, active: !item.active } : item) }, 'Estado del curso actualizado.')}><Archive size={15} />{course.active ? 'Archivar' : 'Reactivar'}</button><button className="danger-button" onClick={() => deleteCourse(course)}><Trash2 size={15} /> Eliminar curso</button><Pill value={course.active ? 'Activo' : 'Archivado'} /></div>
       <div className="panel section"><div className="course-facts"><div><small>Horas cátedra</small><b>{course.hours || 'A definir'}</b></div><div><small>Período</small><b>{course.period}</b></div><div><small>Cuota mensual sugerida</small><b>{money(course.monthlyAmount)}</b></div><div><small>Docente</small><b>{course.teacher || 'A definir'}</b></div></div><div className="divider-line" /><div className="reference-months"><small>Meses de referencia configurados</small><b>{course.referenceMonths.length ? monthsLabel(course.referenceMonths) : 'Todavía no se seleccionaron meses'}</b></div><div className="divider-line" /><BalanceLine {...result} /></div>
       <div className="panel section"><div className="section-head"><div><h2>Alumnos inscriptos</h2><p>Personas vinculadas a esta capacitación.</p></div><button onClick={() => open({ kind: 'enrollment', courseId: course.id })}><Plus size={15} /> Inscribir alumno</button></div>
         {enrollments.length ? <div className="table-wrap"><table><thead><tr><th>Alumno</th><th>DNI</th><th>Meses</th><th>Importe mensual</th><th>Pagado</th><th>Pendiente</th><th /></tr></thead><tbody>{enrollments.map((enrollment) => {
-          const charges = enrollmentCharges(db, enrollment.id); const b = balance(db, charges); const student = db.students.find((item) => item.id === enrollment.studentId);
+          const charges = enrollmentCharges(currentDb, enrollment.id); const b = balance(currentDb, charges); const student = currentDb.students.find((item) => item.id === enrollment.studentId);
           return <tr key={enrollment.id}><td><b>{studentName(student)}</b></td><td>{student?.dni || '—'}</td><td>{enrollment.referenceMonths.length}</td><td>{money(enrollment.monthlyAmount)}</td><td>{money(b.paid)}</td><td>{money(b.pending)}</td><td><div className="table-actions"><button onClick={() => open({ kind: 'enrollment', item: enrollment })}><Edit3 size={13} /> Meses</button><button onClick={() => nav(`/alumnos/${enrollment.studentId}`)}>Ficha <ArrowUpRight size={14} /></button></div></td></tr>;
         })}</tbody></table></div> : <Empty text="Todavía no hay alumnos inscriptos en este curso." action="Inscribir primer alumno" onAction={() => open({ kind: 'enrollment', courseId: course.id })} />}
       </div>
-      <div className="panel section"><div className="section-head"><div><h2>Seguimiento mensual</h2><p>Marcá manualmente los meses pagados o los pagos parciales.</p></div></div><ChargeTable charges={courseCharges(db, course.id)} /></div>
+      <div className="panel section"><div className="section-head"><div><h2>Seguimiento mensual</h2><p>Marcá manualmente los meses pagados o los pagos parciales.</p></div></div><ChargeTable charges={courseCharges(currentDb, course.id)} /></div>
     </>;
   }
 
   function Students() {
     const [query, setQuery] = useState('');
-    const filtered = db.students.filter((student) => match(query, student.firstName, student.lastName, student.dni, student.phone)).sort((a, b) => studentName(a).localeCompare(studentName(b)));
+    const filtered = currentDb.students.filter((student) => match(query, student.firstName, student.lastName, student.dni, student.phone)).sort((a, b) => studentName(a).localeCompare(studentName(b)));
     return <>
       <Heading title="Alumnos" sub="Cargá las fichas personales y vinculá cada persona con uno o más cursos." action="Nuevo alumno" onAction={() => open({ kind: 'student' })} />
       <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar por nombre, apellido, DNI o teléfono…" /></div>
-      <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Nombre y apellido</th><th>DNI</th><th>Teléfono</th><th>Cursos</th><th>Saldo pendiente</th><th /></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><b>{studentName(student)}</b></td><td>{student.dni}</td><td>{student.phone}</td><td>{db.enrollments.filter((item) => item.studentId === student.id && item.active).length}</td><td>{money(balance(db, studentCharges(db, student.id)).pending)}</td><td><button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button></td></tr>)}</tbody></table> : <Empty text={db.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}</div>
+      <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Nombre y apellido</th><th>DNI</th><th>Teléfono</th><th>Cursos</th><th>Saldo pendiente</th><th /></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><b>{studentName(student)}</b></td><td>{student.dni}</td><td>{student.phone}</td><td>{currentDb.enrollments.filter((item) => item.studentId === student.id && item.active).length}</td><td>{money(balance(currentDb, studentCharges(currentDb, student.id)).pending)}</td><td><button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button></td></tr>)}</tbody></table> : <Empty text={currentDb.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}</div>
     </>;
   }
 
   function StudentDetail() {
     const { id } = useParams();
-    const student = db.students.find((item) => item.id === id);
+    const student = currentDb.students.find((item) => item.id === id);
     if (!student) return <Empty text="No encontramos al alumno solicitado." action="Volver a alumnos" onAction={() => nav('/alumnos')} />;
-    const result = balance(db, studentCharges(db, student.id));
-    const enrollments = db.enrollments.filter((item) => item.studentId === student.id);
+    const result = balance(currentDb, studentCharges(currentDb, student.id));
+    const enrollments = currentDb.enrollments.filter((item) => item.studentId === student.id);
     return <>
       <button className="back" onClick={() => nav('/alumnos')}><ArrowLeft size={16} /> Volver a alumnos</button>
       <Heading title={studentName(student)} sub={`Ficha de alumno · DNI ${student.dni}`} action="Inscribir en curso" onAction={() => open({ kind: 'enrollment', studentId: student.id })} />
@@ -443,18 +448,18 @@ function App() {
       <div className="panel section"><div className="section-head"><div><h2>Cursos inscriptos</h2><p>Meses de referencia y arancel definido para este alumno.</p></div><button onClick={() => open({ kind: 'enrollment', studentId: student.id })}><Plus size={15} /> Nueva inscripción</button></div>
         {enrollments.length ? enrollments.map((enrollment) => <div className="course-row" key={enrollment.id}><div className="course-icon"><GraduationCap /></div><div className="course-row-main"><b>{courseName(enrollment.courseId)}</b><small>{monthsLabel(enrollment.referenceMonths) || 'Meses sin definir'} · {money(enrollment.monthlyAmount)} por mes</small></div><div className="inline-actions"><button onClick={() => open({ kind: 'enrollment', item: enrollment })}><Edit3 size={14} /> Editar meses</button><button onClick={() => nav(`/cursos/${enrollment.courseId}`)}>Ver curso</button></div></div>) : <Empty text="Este alumno todavía no tiene inscripciones." action="Inscribir en curso" onAction={() => open({ kind: 'enrollment', studentId: student.id })} />}
       </div>
-      <div className="panel section"><h2>Estado mensual de pagos</h2><ChargeTable charges={studentCharges(db, student.id)} /></div>
+      <div className="panel section"><h2>Estado mensual de pagos</h2><ChargeTable charges={studentCharges(currentDb, student.id)} /></div>
     </>;
   }
 
   function Enrollments() {
     const [query, setQuery] = useState('');
-    const filtered = db.enrollments.filter((enrollment) => match(query, getStudentName(enrollment.studentId), courseName(enrollment.courseId)));
+    const filtered = currentDb.enrollments.filter((enrollment) => match(query, getStudentName(enrollment.studentId), courseName(enrollment.courseId)));
     return <>
       <Heading title="Inscripciones" sub="Consultá qué alumnos están vinculados con cada capacitación." action="Nueva inscripción" onAction={() => open({ kind: 'enrollment' })} />
       <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar alumno o curso…" /></div>
       <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Alumno</th><th>DNI</th><th>Curso</th><th>Meses de referencia</th><th>Importe mensual</th><th>Estado</th><th /></tr></thead><tbody>{filtered.map((enrollment) => {
-        const student = db.students.find((item) => item.id === enrollment.studentId);
+        const student = currentDb.students.find((item) => item.id === enrollment.studentId);
         return <tr key={enrollment.id}><td><b>{studentName(student)}</b></td><td>{student?.dni || '—'}</td><td>{courseName(enrollment.courseId)}</td><td>{monthsLabel(enrollment.referenceMonths) || '—'}</td><td>{money(enrollment.monthlyAmount)}</td><td><Pill value={enrollment.active ? 'Activo' : 'Inactivo'} /></td><td><button onClick={() => nav(`/alumnos/${enrollment.studentId}`)}>Ver alumno <ArrowUpRight size={14} /></button></td></tr>;
       })}</tbody></table> : <Empty text="Todavía no hay inscripciones registradas." action="Crear primera inscripción" onAction={() => open({ kind: 'enrollment' })} />}</div>
     </>;
@@ -464,19 +469,19 @@ function App() {
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState(debts ? 'Pendientes' : 'Todas');
     const [courseId, setCourseId] = useState('');
-    const charges = db.charges.filter((charge) => {
+    const charges = currentDb.charges.filter((charge) => {
       const enrollment = owner(charge); if (!enrollment) return false;
-      const currentStatus = status(db, charge); const pending = paidFor(db, charge.id) < charge.amount;
+      const currentStatus = status(currentDb, charge); const pending = paidFor(currentDb, charge.id) < charge.amount;
       return match(query, getStudentName(enrollment.studentId), courseName(enrollment.courseId), charge.label)
         && (!courseId || enrollment.courseId === courseId)
         && (filter === 'Todas' || (filter === 'Pendientes' ? pending : currentStatus === filter))
         && (!debts || pending);
     });
-    const result = balance(db, charges);
+    const result = balance(currentDb, charges);
     return <>
       <Heading title={debts ? 'Pagos pendientes' : 'Estado de cuotas'} sub={debts ? 'Identificá los meses que todavía no fueron abonados o están incompletos.' : 'Consultá y actualizá manualmente el estado de cada mes.'} />
       <div className="metrics compact-metrics"><Metric label="Total previsto" value={money(result.total)} icon={<FileText />} /><Metric label="Pagado" value={money(result.paid)} icon={<Wallet />} /><Metric label="Pendiente" value={money(result.pending)} icon={<Clock />} /></div>
-      <div className="toolbar filters-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar alumno, curso o mes…" /><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{db.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><select value={filter} onChange={(event) => setFilter(event.target.value)}>{['Todas', 'Pendientes', 'Impaga', 'Pago parcial', 'Pagada'].map((item) => <option key={item}>{item}</option>)}</select></div>
+      <div className="toolbar filters-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar alumno, curso o mes…" /><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{currentDb.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><select value={filter} onChange={(event) => setFilter(event.target.value)}>{['Todas', 'Pendientes', 'Impaga', 'Pago parcial', 'Pagada'].map((item) => <option key={item}>{item}</option>)}</select></div>
       <div className="panel"><ChargeTable charges={charges} /></div>
     </>;
   }
@@ -485,25 +490,25 @@ function App() {
     const [year, setYear] = useState('');
     const [month, setMonth] = useState('');
     const [courseId, setCourseId] = useState('');
-    const courses = db.courses.filter((course) => (!year || course.year === Number(year)) && (!courseId || course.id === courseId));
-    const all = db.charges.filter((charge) => {
+    const courses = currentDb.courses.filter((course) => (!year || course.year === Number(year)) && (!courseId || course.id === courseId));
+    const all = currentDb.charges.filter((charge) => {
       const enrollment = owner(charge);
       return enrollment && courses.some((course) => course.id === enrollment.courseId) && (!month || charge.period === month);
     });
-    const result = balance(db, all);
+    const result = balance(currentDb, all);
     return <>
       <Heading title="Balances" sub="Control individual por curso y consolidado general de los importes registrados." />
-      <div className="toolbar"><select value={year} onChange={(event) => setYear(event.target.value)}><option value="">Todos los ciclos</option>{[...new Set(db.courses.map((course) => course.year))].sort().map((item) => <option key={item}>{item}</option>)}</select><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{db.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><label className="filter-label">Mes <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label><button onClick={() => { setYear(''); setMonth(''); setCourseId(''); }}>Limpiar filtros</button></div>
+      <div className="toolbar"><select value={year} onChange={(event) => setYear(event.target.value)}><option value="">Todos los ciclos</option>{[...new Set(currentDb.courses.map((course) => course.year))].sort().map((item) => <option key={item}>{item}</option>)}</select><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{currentDb.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><label className="filter-label">Mes <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label><button onClick={() => { setYear(''); setMonth(''); setCourseId(''); }}>Limpiar filtros</button></div>
       <div className="metrics"><Metric label="Total previsto" value={money(result.total)} icon={<FileText />} /><Metric label="Total pagado" value={money(result.paid)} icon={<Wallet />} /><Metric label="Saldo pendiente" value={money(result.pending)} icon={<Clock />} /><Metric label="Porcentaje pagado" value={`${result.rate.toFixed(1)}%`} icon={<ChartPie />} /></div>
       <div className="panel section"><h2>Balance general</h2><p>Porcentaje del importe previsto que ya fue marcado como pagado.</p><BalanceLine {...result} /></div>
       <div className="panel section"><div className="section-head"><div><h2>Balance por curso</h2><p>Comparación individual de cada capacitación.</p></div></div>
         {courses.length ? <div className="table-wrap"><table><thead><tr><th>Curso</th><th>Previsto</th><th>Pagado</th><th>Pendiente</th><th>Avance</th><th>Alumnos</th></tr></thead><tbody>{courses.map((course) => {
-          const current = balance(db, all.filter((charge) => owner(charge)?.courseId === course.id));
-          const studentCount = db.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
+          const current = balance(currentDb, all.filter((charge) => owner(charge)?.courseId === course.id));
+          const studentCount = currentDb.enrollments.filter((enrollment) => enrollment.courseId === course.id && enrollment.active).length;
           return <tr key={course.id}><td><b>{course.name}</b></td><td>{money(current.total)}</td><td>{money(current.paid)}</td><td>{money(current.pending)}</td><td><div className="progress-cell"><Progress value={current.rate} /><small>{current.rate.toFixed(1)}% pagado</small></div></td><td>{studentCount}</td></tr>;
         })}</tbody></table></div> : <Empty text="No hay cursos para los filtros seleccionados." />}
       </div>
-      <div className="panel section"><h2>Comparativa visual</h2>{courses.length && all.length ? <ResponsiveContainer width="100%" height={300}><BarChart data={courses.map((course) => ({ name: course.name, ...balance(db, all.filter((charge) => owner(charge)?.courseId === course.id)) }))} margin={{ bottom: 8 }}><CartesianGrid vertical={false} stroke="#edf1f6" /><XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => money(value)} /><Bar dataKey="paid" name="Pagado" fill="#17477b" radius={[5, 5, 0, 0]} /><Bar dataKey="pending" name="Pendiente" fill="#d9e2ef" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <Empty text="La comparativa se mostrará cuando haya importes registrados." />}</div>
+      <div className="panel section"><h2>Comparativa visual</h2>{courses.length && all.length ? <ResponsiveContainer width="100%" height={300}><BarChart data={courses.map((course) => ({ name: course.name, ...balance(currentDb, all.filter((charge) => owner(charge)?.courseId === course.id)) }))} margin={{ bottom: 8 }}><CartesianGrid vertical={false} stroke="#edf1f6" /><XAxis dataKey="name" tick={{ fontSize: 10 }} interval={0} /><YAxis tickFormatter={(value) => `$${Math.round(value / 1000)}k`} /><Tooltip formatter={(value: number) => money(value)} /><Bar dataKey="paid" name="Pagado" fill="#17477b" radius={[5, 5, 0, 0]} /><Bar dataKey="pending" name="Pendiente" fill="#d9e2ef" radius={[5, 5, 0, 0]} /></BarChart></ResponsiveContainer> : <Empty text="La comparativa se mostrará cuando haya importes registrados." />}</div>
     </>;
   }
 
@@ -511,10 +516,10 @@ function App() {
     return <>
       <Heading title="Reportes" sub="Descargá la información cargada para conservar registros y compartir balances." />
       <div className="course-grid">
-        <article className="panel course-card report-card"><div className="course-icon"><Users /></div><h2>Listado de alumnos</h2><p>Nombre, apellido, DNI, teléfono y cursos vinculados.</p><button className="primary full" onClick={() => csv('cecla-alumnos.csv', [['Nombre', 'Apellido', 'DNI', 'Teléfono', 'Cursos'], ...db.students.map((student) => [student.firstName, student.lastName, student.dni, student.phone, db.enrollments.filter((item) => item.studentId === student.id).map((item) => courseName(item.courseId)).join(', ')])])}><Download size={16} /> Descargar CSV</button></article>
-        <article className="panel course-card report-card"><div className="course-icon"><CalendarDays /></div><h2>Estado mensual de pagos</h2><p>Importes previstos, pagos parciales y saldos por alumno.</p><button className="primary full" onClick={() => csv('cecla-estado-mensual.csv', [['Alumno', 'DNI', 'Curso', 'Mes', 'Importe', 'Pagado', 'Saldo', 'Estado'], ...db.charges.map((charge) => { const enrollment = owner(charge); const student = db.students.find((item) => item.id === enrollment?.studentId); const paid = paidFor(db, charge.id); return [studentName(student), student?.dni || '', enrollment ? courseName(enrollment.courseId) : '', charge.label, charge.amount, paid, round(charge.amount - paid), status(db, charge)]; })])}><Download size={16} /> Descargar CSV</button></article>
-        <article className="panel course-card report-card"><div className="course-icon"><BookOpen /></div><h2>Balance por curso</h2><p>Resumen individual de cada capacitación.</p><button className="primary full" onClick={() => csv('cecla-balance-cursos.csv', [['Curso', 'Alumnos', 'Total previsto', 'Pagado', 'Pendiente', 'Porcentaje pagado'], ...db.courses.map((course) => { const current = balance(db, courseCharges(db, course.id)); return [course.name, db.enrollments.filter((item) => item.courseId === course.id).length, current.total, current.paid, current.pending, current.rate.toFixed(2) + '%']; })])}><Download size={16} /> Descargar CSV</button></article>
-        <article className="panel course-card report-card"><div className="course-icon"><ChartPie /></div><h2>Balance general</h2><p>Totales consolidados de todos los cursos.</p><button className="primary full" onClick={() => { const current = balance(db, db.charges); csv('cecla-balance-general.csv', [['Concepto', 'Importe'], ['Total previsto', current.total], ['Total pagado', current.paid], ['Pendiente', current.pending], ['Porcentaje pagado', current.rate.toFixed(2) + '%']]); }}><Download size={16} /> Descargar CSV</button></article>
+        <article className="panel course-card report-card"><div className="course-icon"><Users /></div><h2>Listado de alumnos</h2><p>Nombre, apellido, DNI, teléfono y cursos vinculados.</p><button className="primary full" onClick={() => csv('cecla-alumnos.csv', [['Nombre', 'Apellido', 'DNI', 'Teléfono', 'Cursos'], ...currentDb.students.map((student) => [student.firstName, student.lastName, student.dni, student.phone, currentDb.enrollments.filter((item) => item.studentId === student.id).map((item) => courseName(item.courseId)).join(', ')])])}><Download size={16} /> Descargar CSV</button></article>
+        <article className="panel course-card report-card"><div className="course-icon"><CalendarDays /></div><h2>Estado mensual de pagos</h2><p>Importes previstos, pagos parciales y saldos por alumno.</p><button className="primary full" onClick={() => csv('cecla-estado-mensual.csv', [['Alumno', 'DNI', 'Curso', 'Mes', 'Importe', 'Pagado', 'Saldo', 'Estado'], ...currentDb.charges.map((charge) => { const enrollment = owner(charge); const student = currentDb.students.find((item) => item.id === enrollment?.studentId); const paid = paidFor(currentDb, charge.id); return [studentName(student), student?.dni || '', enrollment ? courseName(enrollment.courseId) : '', charge.label, charge.amount, paid, round(charge.amount - paid), status(currentDb, charge)]; })])}><Download size={16} /> Descargar CSV</button></article>
+        <article className="panel course-card report-card"><div className="course-icon"><BookOpen /></div><h2>Balance por curso</h2><p>Resumen individual de cada capacitación.</p><button className="primary full" onClick={() => csv('cecla-balance-cursos.csv', [['Curso', 'Alumnos', 'Total previsto', 'Pagado', 'Pendiente', 'Porcentaje pagado'], ...currentDb.courses.map((course) => { const current = balance(currentDb, courseCharges(currentDb, course.id)); return [course.name, currentDb.enrollments.filter((item) => item.courseId === course.id).length, current.total, current.paid, current.pending, current.rate.toFixed(2) + '%']; })])}><Download size={16} /> Descargar CSV</button></article>
+        <article className="panel course-card report-card"><div className="course-icon"><ChartPie /></div><h2>Balance general</h2><p>Totales consolidados de todos los cursos.</p><button className="primary full" onClick={() => { const current = balance(currentDb, currentDb.charges); csv('cecla-balance-general.csv', [['Concepto', 'Importe'], ['Total previsto', current.total], ['Total pagado', current.paid], ['Pendiente', current.pending], ['Porcentaje pagado', current.rate.toFixed(2) + '%']]); }}><Download size={16} /> Descargar CSV</button></article>
       </div>
     </>;
   }
@@ -523,8 +528,8 @@ function App() {
     return <>
       <Heading title="Configuración" sub="Conexión, respaldo y criterios de administración del sistema." />
       <div className="panel section settings-card"><div className="settings-heading"><div className="settings-icon"><ShieldCheck /></div><div><h2>Conexión con Firebase</h2><p>La información se guarda en Cloud Firestore en el proyecto institucional.</p></div><Pill value="Conectado" /></div>
-        <div className="settings-details"><div><small>Proyecto</small><b>gestioncecla-5c5af</b></div><div><small>Autenticación</small><b>Correo y contraseña</b></div><div><small>Base de datos</small><b>Cloud Firestore</b></div><div><small>Cuenta activa</small><b>{authUser.email || 'Administración'}</b></div></div>
-        <div className="settings-actions"><button onClick={() => download('cecla-gestion-respaldo.json', JSON.stringify(db, null, 2), 'application/json')}><Download size={16} /> Descargar respaldo de datos</button><button className="danger-button" onClick={() => signOut(auth)}><LogOut size={16} /> Cerrar sesión</button></div>
+        <div className="settings-details"><div><small>Proyecto</small><b>gestioncecla-5c5af</b></div><div><small>Autenticación</small><b>Correo y contraseña</b></div><div><small>Base de datos</small><b>Cloud Firestore</b></div><div><small>Cuenta activa</small><b>{currentUser.email || 'Administración'}</b></div></div>
+        <div className="settings-actions"><button onClick={() => download('cecla-gestion-respaldo.json', JSON.stringify(currentDb, null, 2), 'application/json')}><Download size={16} /> Descargar respaldo de datos</button><button className="danger-button" onClick={() => signOut(auth)}><LogOut size={16} /> Cerrar sesión</button></div>
       </div>
       <div className="panel section"><h2>Cómo se registran los pagos</h2><p>El sistema no cobra ni procesa dinero. Arnaldo actualiza manualmente cada mes según la información que recibe.</p><div className="status-guide"><div><Pill value="Impaga" /><span>No se registró ningún pago para ese mes.</span></div><div><Pill value="Pago parcial" /><span>Se ingresó un importe menor al total mensual.</span></div><div><Pill value="Pagada" /><span>Se registró el importe total de ese mes.</span></div></div></div>
       <div className="panel section"><h2>Meses de referencia</h2><p>Cada curso puede tener meses diferentes. Se configuran al editar el curso y se copian a la inscripción. También se pueden ajustar para cada alumno al momento de inscribirlo.</p></div>
@@ -537,7 +542,7 @@ function App() {
       <div className="brand"><img src="/cecla-logo.webp" alt="Logo CECLA N.º 111" /><div><b>CECLA Gestión</b><small>ADMINISTRACIÓN</small></div><button className="mobile-close icon" onClick={() => setMenu(false)} aria-label="Cerrar menú"><X /></button></div>
       <div className="nav-label">MENÚ PRINCIPAL</div>
       <nav>{links.map((link) => <div key={link.to}>{link.section && <div className="nav-section-label">{link.section}</div>}<NavLink end={link.to === '/'} to={link.to} title={link.label} aria-label={link.label} onClick={() => setMenu(false)}><link.icon size={18} /><span>{link.label}</span></NavLink></div>)}</nav>
-      <div className="sidebar-bottom"><div className="avatar"><ShieldCheck size={17} /></div><div className="sidebar-user"><b>Administración</b><small>{authUser.email}</small></div></div>
+      <div className="sidebar-bottom"><div className="avatar"><ShieldCheck size={17} /></div><div className="sidebar-user"><b>Administración</b><small>{currentUser.email}</small></div></div>
     </aside>
     {menu && <button className="scrim" aria-label="Cerrar menú" onClick={() => setMenu(false)} />}
     <main className="main-shell">
@@ -574,12 +579,12 @@ function App() {
     </main>
     {installMessage && <div role="status" className="install-toast">{installMessage}<button className="icon" onClick={() => setInstallMessage('')} aria-label="Cerrar aviso"><X size={15} /></button></div>}
     {notice && <div role="status" className="toast">{notice}</div>}
-    {saving && authUser && <div className="saving-indicator"><span /> Guardando en Firebase…</div>}
+    {saving && currentUser && <div className="saving-indicator"><span /> Guardando en Firebase…</div>}
     {dialog && <Modal title={dialog.kind === 'course' ? (dialog.item ? 'Editar curso' : 'Nuevo curso') : dialog.kind === 'student' ? (dialog.item ? 'Editar alumno' : 'Nuevo alumno') : dialog.kind === 'enrollment' ? (dialog.item ? 'Editar inscripción' : 'Nueva inscripción') : 'Actualizar estado mensual'} close={close}>
-      {dialog.kind === 'course' && <CourseForm course={dialog.item} close={close} save={(course) => void commit({ ...db, courses: db.courses.some((item) => item.id === course.id) ? db.courses.map((item) => item.id === course.id ? course : item) : [...db.courses, course] }, 'Curso guardado correctamente.')} />}
-      {dialog.kind === 'student' && <StudentForm d={db} student={dialog.item} close={close} save={(student) => void commit({ ...db, students: db.students.some((item) => item.id === student.id) ? db.students.map((item) => item.id === student.id ? student : item) : [...db.students, student] }, 'Alumno guardado correctamente.')} />}
-      {dialog.kind === 'enrollment' && <EnrollmentForm d={db} courseId={dialog.courseId} studentId={dialog.studentId} enrollment={dialog.item} close={close} save={saveEnrollment} />}
-      {dialog.kind === 'charge' && <ChargeStatusForm charge={dialog.charge} close={close} save={(charge) => void commit({ ...db, charges: db.charges.map((item) => item.id === charge.id ? charge : item) }, 'Estado mensual actualizado.')} />}
+      {dialog.kind === 'course' && <CourseForm course={dialog.item} close={close} save={(course) => void commit({ ...currentDb, courses: currentDb.courses.some((item) => item.id === course.id) ? currentDb.courses.map((item) => item.id === course.id ? course : item) : [...currentDb.courses, course] }, 'Curso guardado correctamente.')} />}
+      {dialog.kind === 'student' && <StudentForm d={currentDb} student={dialog.item} close={close} save={(student) => void commit({ ...currentDb, students: currentDb.students.some((item) => item.id === student.id) ? currentDb.students.map((item) => item.id === student.id ? student : item) : [...currentDb.students, student] }, 'Alumno guardado correctamente.')} />}
+      {dialog.kind === 'enrollment' && <EnrollmentForm d={currentDb} courseId={dialog.courseId} studentId={dialog.studentId} enrollment={dialog.item} close={close} save={saveEnrollment} />}
+      {dialog.kind === 'charge' && <ChargeStatusForm charge={dialog.charge} close={close} save={(charge) => void commit({ ...currentDb, charges: currentDb.charges.map((item) => item.id === charge.id ? charge : item) }, 'Estado mensual actualizado.')} />}
     </Modal>}
   </div>;
 }
