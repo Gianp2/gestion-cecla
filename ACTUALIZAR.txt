@@ -34,3 +34,12 @@ Después de comprobar el sistema localmente:
 NOTA
 El paquete se verificó en cuanto a estructura e integridad del ZIP. La compilación
 final debe ejecutarse en tu PC con npm run build.
+
+
+GRÁFICOS DEL PANEL PRINCIPAL
+- Evolución mensual: agrupa las cuotas reales por período y separa importe pagado y pendiente.
+- Distribución general: compara los importes pagados y pendientes del total de cuotas.
+- Estado financiero por curso: compara importes reales por capacitación.
+- Los gráficos no usan registros de demostración. Si todavía no hay cuotas registradas,
+  se muestra un estado vacío hasta que existan datos.
+- Los importes se recalculan desde la base de datos cargada por la aplicación.
