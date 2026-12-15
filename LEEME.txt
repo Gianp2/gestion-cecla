@@ -1,0 +1,14 @@
+CORRECCIÓN DE COMPILACIÓN - CECLA GESTIÓN
+
+Contenido:
+- src/App.tsx
+
+Instrucciones:
+1. Descomprimí este ZIP.
+2. Copiá la carpeta src dentro de la carpeta raíz de tu proyecto gestion-cecla.
+3. Aceptá reemplazar src/App.tsx.
+4. Desde la raíz del proyecto ejecutá: npm run build
+5. Si compila correctamente, subí el cambio a GitHub y desplegá en Vercel.
+
+La corrección conserva strict=true en TypeScript. No modifica Firebase,
+Firestore, las reglas de seguridad ni los datos del sistema.
