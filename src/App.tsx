@@ -68,6 +68,28 @@ function csv(name: string, rows: (string | number)[][]) {
   download(name, '\ufeff' + rows.map((row) => row.map((value) => `"${String(value).replace(/^[=+@-](?=\D)/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
 }
 
+function LoadingScreen({ message = 'Preparando CECLA Gestión…' }: { message?: string }) {
+  return (
+    <main className="loading-screen" role="status" aria-live="polite" aria-label={message}>
+      <div className="loader-mark" aria-hidden="true">
+        <span className="loader-orbit loader-orbit-outer" />
+        <span className="loader-orbit loader-orbit-inner" />
+        <span className="loader-orbit-dot loader-orbit-dot-one" />
+        <span className="loader-orbit-dot loader-orbit-dot-two" />
+        <span className="loader-logo-wrap">
+          <img src="/cecla-logo.webp" alt="" />
+        </span>
+      </div>
+      <div className="loader-copy">
+        <strong>{message}</strong>
+        <span className="loader-dots" aria-hidden="true"><i /><i /><i /></span>
+      </div>
+      <div className="loader-progress" aria-hidden="true"><span /></div>
+      <span className="loader-caption">Centro de Capacitación Laboral N.º 111 · Las Parejas</span>
+    </main>
+  );
+}
+
 function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -246,10 +268,10 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [notice]);
 
-  if (!authReady || (saving && !authUser)) return <div className="loading-screen"><img src="/cecla-logo.webp" alt="" /><span>Preparando CECLA Gestión…</span></div>;
+  if (!authReady || (saving && !authUser)) return <LoadingScreen />;
   if (!authUser) return <LoginScreen accessDenied={accessDenied} onInstall={() => void handleInstallApp()} installMessage={installMessage} appInstalled={appInstalled} />;
   if (loadError) return <div className="connection-error"><img src="/cecla-logo.webp" alt="CECLA" /><h1>No se pudo cargar la información</h1><p>{loadError}</p><p>Verificá que Firestore esté creado y que las reglas permitan el acceso a tu cuenta administradora.</p><button className="primary" onClick={() => window.location.reload()}><RefreshCw size={16} /> Reintentar</button><button onClick={() => signOut(auth)}>Cerrar sesión</button></div>;
-  if (!db) return <div className="loading-screen">Cargando datos…</div>;
+  if (!db) return <LoadingScreen message="Cargando información…" />;
 
   // Alias no nulos para que TypeScript conserve el estrechamiento dentro de
   // los componentes y callbacks declarados en este ámbito.

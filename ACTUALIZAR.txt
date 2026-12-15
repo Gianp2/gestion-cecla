@@ -43,3 +43,11 @@ GRÁFICOS DEL PANEL PRINCIPAL
 - Los gráficos no usan registros de demostración. Si todavía no hay cuotas registradas,
   se muestra un estado vacío hasta que existan datos.
 - Los importes se recalculan desde la base de datos cargada por la aplicación.
+
+
+LOADER ANIMADO
+- Loader institucional con el logo CECLA centrado.
+- Anillos orbitales, pulso suave del logo, puntos animados y barra indeterminada.
+- Se muestra durante la preparación inicial y la carga de información.
+- El indicador de guardado también usa un spinner.
+- Respeta la preferencia del sistema para reducir movimiento.
