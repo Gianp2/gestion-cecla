@@ -568,537 +568,150 @@ button, input, select, textarea { max-width: 100%; }
 
 
 
-/* Panel principal: una sola pantalla, sin scroll vertical */
-body:has(.dashboard-screen) {
-  overflow: hidden;
+/* LOGIN: pantalla completa sin scroll */
+html:has(.auth-screen),
+body:has(.auth-screen) {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden !important;
+  overscroll-behavior: none;
 }
-.main-shell:has(.dashboard-screen) {
+body:has(.auth-screen) {
+  position: fixed;
+  inset: 0;
+}
+.auth-screen {
+  width: 100%;
   height: 100vh;
   height: 100svh;
   min-height: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-.content:has(.dashboard-screen) {
-  flex: 1;
-  min-height: 0;
-  height: calc(100vh - 72px);
-  height: calc(100svh - 72px);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  padding: 16px 26px 12px;
-}
-.content:has(.dashboard-screen) > footer {
-  display: none;
-}
-.dashboard-screen {
-  width: 100%;
-  max-width: 1600px;
-  flex: 1;
-  min-height: 0;
-  margin: 0 auto;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 13px;
-  overflow: hidden;
-}
-.dashboard-screen .page-heading {
+  max-height: 100vh;
+  max-height: 100svh;
   margin: 0;
-  align-items: center;
-  min-height: 58px;
-}
-.dashboard-screen .page-heading h1 {
-  font-size: clamp(24px, 2.1vw, 30px);
-  margin: 3px 0 4px;
-}
-.dashboard-screen .page-heading p {
-  font-size: 12px;
-  line-height: 1.4;
-}
-.dashboard-screen .page-heading .eyebrow {
-  font-size: 9px;
-}
-.dashboard-screen .page-heading > button {
-  min-height: 39px;
-  white-space: nowrap;
-}
-.dashboard-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 13px;
-}
-.dashboard-screen .metric {
-  min-height: 0;
-  padding: 13px 16px;
-  gap: 6px;
-  border-radius: 14px;
-}
-.dashboard-screen .metric-top {
-  font-size: 11px;
-}
-.dashboard-screen .metric-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
-}
-.dashboard-screen .metric-icon svg {
-  width: 16px;
-  height: 16px;
-}
-.dashboard-screen .metric strong {
-  font-size: clamp(17px, 1.55vw, 23px);
-  line-height: 1.15;
-}
-.dashboard-screen .metric small {
-  font-size: 10px;
-  line-height: 1.25;
-}
-.dashboard-overview {
-  min-height: 0;
+  padding: clamp(10px, 2.2vh, 22px) 14px;
   overflow: hidden;
-  padding: 17px 20px 15px;
-  display: flex;
-  flex-direction: column;
-  gap: 13px;
-}
-.dashboard-overview-main {
-  min-height: 0;
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(190px, .72fr) minmax(0, 1.5fr);
-  gap: 24px;
-  align-items: center;
-}
-.dashboard-chart-block {
-  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-.dashboard-section-heading {
-  width: 100%;
-}
-.dashboard-section-heading .eyebrow {
-  display: block;
-  font-size: 9px;
-  margin-bottom: 5px;
-}
-.dashboard-section-heading h2 {
-  font-size: 16px;
-}
-.dashboard-section-heading p {
-  margin-top: 4px;
-  font-size: 11px;
-}
-.dashboard-donut {
-  width: min(100%, 220px);
-  height: 168px;
-  margin-top: 3px;
-}
-.dashboard-donut .donut-label strong {
-  font-size: 27px;
-}
-.dashboard-donut-placeholder {
-  width: 144px;
-  height: 144px;
-  margin: 12px auto;
-  border-radius: 50%;
-  border: 19px solid #e7edf4;
-}
-.dashboard-finance {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
   justify-content: center;
-  gap: 15px;
+  gap: 0;
 }
-.dashboard-balance-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.dashboard-balance-grid > div {
-  min-width: 0;
-  padding: 13px 14px;
-  border: 1px solid #e8edf3;
-  border-radius: 12px;
-  background: #f9fbfd;
-}
-.dashboard-balance-grid small {
-  display: block;
-  font-size: 10px;
-  margin-bottom: 7px;
-}
-.dashboard-balance-grid strong {
-  display: block;
-  color: #1b304d;
-  font-size: clamp(14px, 1.4vw, 19px);
-  letter-spacing: -.35px;
-  overflow-wrap: anywhere;
-}
-.dashboard-balance-grid .dashboard-paid {
-  color: #237a4c;
-}
-.dashboard-balance-grid .dashboard-pending {
-  color: #8e6415;
-}
-.dashboard-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.dashboard-progress-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #596b82;
-  font-size: 11px;
-}
-.dashboard-progress-label b {
-  color: #1b304d;
-  font-size: 12px;
-}
-.dashboard-progress .progress {
-  height: 8px;
-}
-.dashboard-empty-note {
-  font-size: 10px;
-  line-height: 1.45;
-  margin-top: -7px;
-}
-.dashboard-shortcuts {
-  border-top: 1px solid #edf0f5;
-  padding-top: 12px;
-  display: grid;
-  grid-template-columns: auto repeat(4, minmax(0, 1fr));
-  align-items: center;
-  gap: 9px;
-}
-.dashboard-shortcuts-label {
-  color: #718198;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: .04em;
-  white-space: nowrap;
-  padding-right: 5px;
-}
-.dashboard-shortcut {
-  min-width: 0;
-  min-height: 40px;
-  justify-content: flex-start;
-  padding: 8px 11px;
-  border-color: #e5ebf2;
-  background: #fbfcfe;
-  color: #36516f;
-  font-size: 11px;
-  white-space: nowrap;
-}
-.dashboard-shortcut span {
-  min-width: 0;
+.auth-card {
+  width: min(100%, 430px);
+  max-height: 100%;
+  flex: 0 1 auto;
+  padding: clamp(17px, 2.6vh, 26px);
+  border-radius: 20px;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.dashboard-shortcut svg:first-child {
-  color: #285b8e;
-  flex-shrink: 0;
+.auth-brand {
+  gap: 11px;
+  padding-bottom: clamp(10px, 1.8vh, 18px);
 }
-.dashboard-shortcut svg:last-child {
-  margin-left: auto;
-  color: #8a9bb0;
-  flex-shrink: 0;
+.auth-brand img {
+  width: clamp(40px, 6vh, 50px);
+  height: clamp(40px, 6vh, 50px);
 }
-.dashboard-shortcut:hover {
-  background: #f0f5fa;
-  border-color: #cddbea;
+.auth-brand b { font-size: 17px; }
+.auth-intro {
+  padding: clamp(12px, 2vh, 19px) 0 clamp(8px, 1.5vh, 14px);
 }
-
-/* Tablets y celulares: resumen compacto, sin desplazamiento de la pantalla */
-@media (max-width: 1050px) and (min-width: 761px) {
-  .content:has(.dashboard-screen) {
-    padding-left: 18px;
-    padding-right: 18px;
-  }
-  .dashboard-screen {
-    gap: 10px;
-  }
-  .dashboard-metrics {
-    gap: 9px;
-  }
-  .dashboard-screen .metric {
-    padding: 11px 12px;
-  }
-  .dashboard-overview {
-    padding: 14px;
-  }
-  .dashboard-overview-main {
-    grid-template-columns: minmax(160px, .65fr) minmax(0, 1.5fr);
-    gap: 14px;
-  }
-  .dashboard-balance-grid {
-    gap: 8px;
-  }
-  .dashboard-balance-grid > div {
-    padding: 10px;
-  }
-  .dashboard-shortcuts {
-    gap: 6px;
-  }
-  .dashboard-shortcut {
-    padding: 7px 8px;
-    font-size: 10px;
-  }
+.auth-intro h1 {
+  margin: 7px 0 5px;
+  font-size: clamp(23px, 3.2vh, 28px);
 }
-@media (max-width: 760px) {
-  .main-shell:has(.dashboard-screen) {
-    height: 100vh;
-    height: 100svh;
-  }
-  .content:has(.dashboard-screen) {
-    height: calc(100vh - 64px);
-    height: calc(100svh - 64px);
-    padding: 11px 13px 10px;
-  }
-  .dashboard-screen {
-    gap: 9px;
-  }
-  .dashboard-screen .page-heading {
-    min-height: 49px;
-    gap: 8px;
-  }
-  .dashboard-screen .page-heading h1 {
-    font-size: 22px;
-    margin: 2px 0 3px;
-  }
-  .dashboard-screen .page-heading p {
-    font-size: 10px;
-  }
-  .dashboard-screen .page-heading .eyebrow {
-    font-size: 8px;
-  }
-  .dashboard-screen .page-heading > button {
-    min-height: 35px;
-    padding: 7px 9px;
-    font-size: 10px;
-    flex-shrink: 0;
-  }
-  .dashboard-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-  .dashboard-screen .metric {
-    padding: 9px 11px;
-    gap: 4px;
-    border-radius: 12px;
-  }
-  .dashboard-screen .metric-top {
-    font-size: 10px;
-  }
-  .dashboard-screen .metric-icon {
-    width: 28px;
-    height: 28px;
-  }
-  .dashboard-screen .metric strong {
-    font-size: 17px;
-  }
-  .dashboard-screen .metric small {
-    font-size: 9px;
-  }
-  .dashboard-overview {
-    padding: 11px;
-    gap: 9px;
-  }
-  .dashboard-overview-main {
-    grid-template-columns: 112px minmax(0, 1fr);
-    gap: 11px;
-  }
-  .dashboard-section-heading .eyebrow {
-    font-size: 8px;
-    margin-bottom: 3px;
-  }
-  .dashboard-section-heading h2 {
-    font-size: 13px;
-  }
-  .dashboard-section-heading p {
-    font-size: 9px;
-    line-height: 1.35;
-  }
-  .dashboard-chart-block {
-    align-self: center;
-  }
-  .dashboard-donut {
-    height: 126px;
-    width: 112px;
-    margin-top: 0;
-  }
-  .dashboard-donut-placeholder {
-    width: 100px;
-    height: 100px;
-    margin: 13px auto;
-    border-width: 14px;
-  }
-  .dashboard-donut .donut-label strong {
-    font-size: 21px;
-  }
-  .dashboard-donut .donut-label span {
-    font-size: 9px;
-  }
-  .dashboard-finance {
-    gap: 9px;
-  }
-  .dashboard-balance-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-  .dashboard-balance-grid > div {
-    padding: 7px 8px;
-    border-radius: 9px;
-  }
-  .dashboard-balance-grid small {
-    font-size: 8px;
-    margin-bottom: 4px;
-  }
-  .dashboard-balance-grid strong {
-    font-size: 12px;
-  }
-  .dashboard-progress {
-    gap: 5px;
-  }
-  .dashboard-progress-label {
-    font-size: 9px;
-  }
-  .dashboard-progress-label b {
-    font-size: 10px;
-  }
-  .dashboard-progress .progress {
-    height: 6px;
-  }
-  .dashboard-empty-note {
-    font-size: 8px;
-    line-height: 1.3;
-    margin-top: -4px;
-  }
-  .dashboard-shortcuts {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
-    padding-top: 8px;
-  }
-  .dashboard-shortcuts-label {
-    display: none;
-  }
-  .dashboard-shortcut {
-    min-height: 36px;
-    justify-content: center;
-    gap: 5px;
-    padding: 6px 4px;
-    font-size: 9px;
-  }
-  .dashboard-shortcut svg:first-child {
-    width: 14px;
-    height: 14px;
-  }
-  .dashboard-shortcut svg:last-child {
-    display: none;
-  }
+.auth-intro p {
+  font-size: 11px;
+  line-height: 1.45;
 }
-@media (max-width: 390px) {
-  .content:has(.dashboard-screen) {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-  .dashboard-screen .page-heading h1 {
-    font-size: 20px;
-  }
-  .dashboard-screen .page-heading > button {
-    padding: 6px 7px;
-    font-size: 9px;
-  }
-  .dashboard-overview-main {
-    grid-template-columns: 96px minmax(0, 1fr);
-    gap: 8px;
-  }
-  .dashboard-donut {
-    width: 96px;
-    height: 116px;
-  }
-  .dashboard-donut-placeholder {
-    width: 86px;
-    height: 86px;
-    border-width: 12px;
-  }
-  .dashboard-balance-grid strong {
-    font-size: 11px;
-  }
-  .dashboard-shortcut {
-    font-size: 8px;
-  }
+.auth-form { gap: 0; }
+.auth-form .field {
+  gap: 5px;
+  margin-bottom: 9px;
 }
-@media (max-height: 680px) {
-  .content:has(.dashboard-screen) {
-    padding-top: 8px;
-    padding-bottom: 7px;
-  }
-  .dashboard-screen {
-    gap: 7px;
-  }
-  .dashboard-screen .page-heading {
-    min-height: 43px;
-  }
-  .dashboard-screen .page-heading h1 {
-    font-size: 21px;
-  }
-  .dashboard-metrics {
-    gap: 7px;
-  }
-  .dashboard-screen .metric {
-    padding-top: 8px;
-    padding-bottom: 8px;
-  }
-  .dashboard-overview {
-    padding-top: 9px;
-    padding-bottom: 9px;
-    gap: 7px;
-  }
-  .dashboard-overview-main {
-    gap: 10px;
-  }
-  .dashboard-donut {
-    height: 118px;
-  }
-  .dashboard-shortcuts {
-    padding-top: 7px;
-  }
-  .dashboard-shortcut {
-    min-height: 34px;
-  }
+.auth-form .field input {
+  min-height: 40px;
+  padding-top: 9px;
+  padding-bottom: 9px;
 }
-@media (max-height: 680px) and (max-width: 760px) {
-  .dashboard-screen .page-heading p {
-    display: none;
-  }
-  .dashboard-screen .metric {
-    padding: 7px 9px;
-  }
-  .dashboard-screen .metric-icon {
-    width: 25px;
-    height: 25px;
-  }
-  .dashboard-overview-main {
-    grid-template-columns: 90px minmax(0, 1fr);
-  }
-  .dashboard-donut {
-    width: 90px;
-    height: 104px;
-  }
-  .dashboard-donut-placeholder {
-    width: 78px;
-    height: 78px;
-  }
+.auth-submit {
+  min-height: 42px;
+  margin-top: 5px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-shortcut,
-  .dashboard-screen .metric {
-    transition: none !important;
-  }
+.auth-form .text-button {
+  padding: 6px 8px;
+  min-height: 32px;
+}
+.auth-error, .auth-success {
+  padding: 7px 9px;
+  margin: 2px 0 5px;
+  font-size: 10px;
+  line-height: 1.35;
+}
+.install-app-block {
+  margin-top: 10px;
+  padding: 10px 11px;
+  gap: 6px;
+}
+.install-app-button { min-height: 38px; }
+.install-app-block > small {
+  font-size: 10px;
+  line-height: 1.3;
+}
+.install-message {
+  padding: 6px 8px;
+  font-size: 10px;
+}
+.auth-foot {
+  margin-top: 10px;
+  padding-top: 10px;
+  font-size: 9px;
+}
+.auth-caption {
+  margin-top: clamp(6px, 1.2vh, 12px);
+  font-size: 9px;
+  line-height: 1.25;
+  flex: 0 0 auto;
+}
+@media (max-height: 650px) {
+  .auth-screen { padding-top: 7px; padding-bottom: 7px; }
+  .auth-card { padding: 14px 18px; border-radius: 17px; }
+  .auth-brand { padding-bottom: 9px; }
+  .auth-brand img { width: 36px; height: 36px; }
+  .auth-intro { padding: 9px 0 6px; }
+  .auth-intro h1 { font-size: 22px; margin: 5px 0 3px; }
+  .auth-intro p { font-size: 10px; line-height: 1.35; }
+  .auth-form .field { margin-bottom: 6px; gap: 4px; }
+  .auth-form .field input { min-height: 36px; padding-top: 7px; padding-bottom: 7px; }
+  .auth-submit { min-height: 38px; }
+  .install-app-block { margin-top: 7px; padding: 8px 10px; gap: 4px; }
+  .install-app-button { min-height: 34px; }
+  .install-app-block > small { font-size: 9px; }
+  .auth-foot { margin-top: 7px; padding-top: 7px; }
+  .auth-caption { margin-top: 5px; }
+}
+@media (max-height: 540px) {
+  .auth-screen { padding: 5px 10px; }
+  .auth-card { padding: 10px 15px; }
+  .auth-brand img { width: 30px; height: 30px; }
+  .auth-brand b { font-size: 15px; }
+  .auth-brand span { font-size: 9px; }
+  .auth-intro { padding: 6px 0 4px; }
+  .auth-intro h1 { font-size: 19px; margin: 3px 0; }
+  .auth-intro p { font-size: 9px; }
+  .auth-kicker { font-size: 8px; }
+  .auth-form .field { margin-bottom: 4px; }
+  .auth-form .field input { min-height: 32px; }
+  .auth-submit { min-height: 34px; }
+  .auth-form .text-button { min-height: 27px; padding: 3px 6px; }
+  .install-app-block { margin-top: 5px; padding: 6px 8px; }
+  .install-app-button { min-height: 30px; }
+  .install-app-block > small { display: none; }
+  .auth-foot { margin-top: 5px; padding-top: 5px; font-size: 8px; }
+  .auth-caption { display: none; }
+}
+@media (max-width: 420px) {
+  .auth-screen { padding-left: 12px; padding-right: 12px; }
+  .auth-card { padding: 18px 17px; }
 }
