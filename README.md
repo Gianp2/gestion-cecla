@@ -118,3 +118,18 @@ CECLA Gestión incluye configuración PWA: manifiesto, iconos de instalación y 
 - La instalación requiere publicar el sitio bajo HTTPS (Vercel lo proporciona automáticamente).
 
 La aplicación puede abrirse en una ventana independiente y conserva la estructura necesaria para ofrecer una pantalla de inicio básica sin conexión. Para operar con Firebase, se necesita conexión a Internet.
+
+
+## Login en una sola pantalla
+
+La pantalla de inicio de sesión ocupa el alto visible completo del dispositivo, sin scroll vertical ni horizontal. El resto de las secciones mantiene su desplazamiento habitual.
+
+
+## Refinamiento visual
+
+Se unificaron tamaños de botones y controles, se suavizaron bordes y sombras, se ajustaron paneles, tablas, navegación, formularios y el acceso de instalación PWA para una interfaz más limpia y compacta. Se conserva el login a pantalla completa.
+
+
+## Rediseño del panel principal
+
+Se reorganizó el dashboard en cuatro indicadores compactos, un resumen financiero con barra de progreso (sin gráficos), listado dinámico de cursos activos y accesos directos. El contenido se obtiene de los datos existentes; no se agregan registros de ejemplo.

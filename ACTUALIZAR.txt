@@ -1,0 +1,36 @@
+CECLA GESTIÓN — PROYECTO COMPLETO ACTUALIZADO
+
+Esta carpeta contiene el proyecto completo de CECLA Gestión.
+
+CAMBIO PRINCIPAL
+- Panel principal reorganizado en cuatro indicadores compactos.
+- Resumen financiero con importes y barra de progreso, sin gráficos.
+- Listado de cursos activos y accesos directos.
+- Diseño responsive.
+- Se conserva el login a pantalla completa sin scroll.
+- Se conservan Firebase, autenticación, reglas, PWA, cursos, alumnos e inscripciones.
+
+IMPORTANTE
+El ZIP incluye el código fuente completo, no node_modules ni dist.
+Para usar esta versión, respaldá tu carpeta actual y actualizá los archivos del
+proyecto desde esta carpeta. Si vas a reemplazar toda la carpeta, conservá tu
+carpeta .git actual para no perder el vínculo con GitHub.
+
+INSTALACIÓN EN WINDOWS (CMD)
+1. Abrí CMD dentro de esta carpeta (gestioncecla).
+2. Ejecutá:
+   npm install
+3. Para probar:
+   npm run dev
+4. Para compilar:
+   npm run build
+
+PUBLICAR EN GITHUB
+Después de comprobar el sistema localmente:
+   git add .
+   git commit -m "Actualiza CECLA Gestion y rediseña panel principal"
+   git push origin main
+
+NOTA
+El paquete se verificó en cuanto a estructura e integridad del ZIP. La compilación
+final debe ejecutarse en tu PC con npm run build.
