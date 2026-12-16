@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Field } from '../components/UI';
 import {
   type Course, type Student, type Database, type Enrollment, type Charge,
-  MONTH_OPTIONS, uid, today, round,
+  MONTH_OPTIONS, uid, today, round, makeRegistration,
 } from '../domain/model';
 
 const str = (form: FormData, key: string) => String(form.get(key) || '').trim();
@@ -72,41 +72,74 @@ export function CourseForm({ course, save, close }: { course?: Course; save: (co
   );
 }
 
-export function StudentForm({ student, save, close, d }: { student?: Student; save: (student: Student) => void; close: () => void; d: Database }) {
+function RegistrationFields({ existing }: { existing?: Charge }) {
+  const [payment, setPayment] = useState(existing ? existing.paidAmount >= existing.amount ? 'paid' : existing.paidAmount > 0 ? 'partial' : 'unpaid' : 'unpaid');
+  return <div className="registration-fields">
+    <div className="form-section-title">Inscripción · pago único por curso</div>
+    <div className="form-grid">
+      <Field label="Importe de inscripción ($)"><input name="registrationAmount" type="number" min="0.01" step="0.01" required defaultValue={existing?.amount ?? 10000} /></Field>
+      <Field label="Estado de inscripción"><select name="registrationState" value={payment} onChange={e => setPayment(e.target.value)}><option value="unpaid">No pagó</option><option value="paid">Pagó el total</option><option value="partial">Pagó una parte</option></select></Field>
+      {payment === 'partial' && <Field label="Importe abonado ($)"><input name="registrationPaid" type="number" min="0.01" step="0.01" required defaultValue={existing?.paidAmount || ''} /></Field>}
+    </div>
+    <p className="form-help">No se repite mensualmente. El pago se registra manualmente.</p>
+  </div>;
+}
+function readRegistration(form: FormData, enrollment: Enrollment, existing?: Charge): Charge | null {
+  const amount = round(num(form, 'registrationAmount'));
+  const state = str(form, 'registrationState');
+  const paid = state === 'paid' ? amount : state === 'partial' ? round(num(form, 'registrationPaid')) : 0;
+  if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(paid) || (state === 'partial' && (paid <= 0 || paid >= amount))) {
+    alert('Revisá el importe de inscripción y el pago parcial.'); return null;
+  }
+  return { ...makeRegistration(enrollment, amount, paid), ...(existing ? { id: existing.id, period: existing.period } : {}) };
+}
+
+export function StudentForm({ student, save, close, d, courseId }: { student?: Student; save: (student: Student, enrollment?: Enrollment, registration?: Charge) => void; close: () => void; d: Database; courseId?: string }) {
+  const [selectedCourse, setSelectedCourse] = useState(courseId || '');
+  const course = d.courses.find(c => c.id === selectedCourse && c.active);
+  const [months, setMonths] = useState<number[]>(course?.referenceMonths ?? []);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const dni = str(form, 'dni').replace(/\D/g, '');
-    if (d.students.some((item) => item.id !== student?.id && item.dni.replace(/\D/g, '') === dni)) {
-      alert('Ya existe un alumno registrado con ese DNI.');
-      return;
-    }
-    save({
-      id: student?.id || uid(),
-      firstName: str(form, 'firstName'),
-      lastName: str(form, 'lastName'),
-      dni,
-      phone: str(form, 'phone'),
-    });
+    if (!dni || !str(form,'firstName') || !str(form,'lastName') || !str(form,'phone')) { alert('Completá los datos personales.'); return; }
+    if (d.students.some((item) => item.id !== student?.id && item.dni.replace(/\D/g, '') === dni)) { alert('Ya existe un alumno registrado con ese DNI. Usá su ficha para agregar otro curso.'); return; }
+    const person = { id: student?.id || uid(), firstName: str(form,'firstName'), lastName: str(form,'lastName'), dni, phone: str(form,'phone') };
+    if (student) { save(person); return; }
+    const monthlyAmount = round(num(form,'monthlyAmount'));
+    if (!course || !months.length || !Number.isFinite(monthlyAmount) || monthlyAmount <= 0) { alert('Elegí un curso, los meses y el importe mensual.'); return; }
+    const enrollment: Enrollment = { id: uid(), studentId: person.id, courseId: course.id, year: course.year, date: str(form,'date'), active:true, referenceMonths:months, monthlyAmount };
+    const registration = readRegistration(form,enrollment);
+    if (registration) save(person,enrollment,registration);
   }
-  return (
-    <form onSubmit={submit}>
-      <div className="form-section-title">Datos del alumno</div>
-      <div className="form-grid">
-        <Field label="Nombre"><input name="firstName" required autoFocus defaultValue={student?.firstName} placeholder="Nombre" /></Field>
-        <Field label="Apellido"><input name="lastName" required defaultValue={student?.lastName} placeholder="Apellido" /></Field>
-        <Field label="DNI"><input name="dni" required inputMode="numeric" defaultValue={student?.dni} placeholder="Sin puntos" /></Field>
-        <Field label="Teléfono"><input name="phone" type="tel" required defaultValue={student?.phone} placeholder="Código de área y número" /></Field>
-      </div>
-      <Actions close={close} label={student ? 'Guardar alumno' : 'Agregar alumno'} />
-    </form>
-  );
+  return <form onSubmit={submit}>
+    <div className="form-section-title">Datos del alumno</div>
+    <div className="form-grid">
+      <Field label="Nombre"><input name="firstName" required autoFocus defaultValue={student?.firstName} placeholder="Nombre" /></Field>
+      <Field label="Apellido"><input name="lastName" required defaultValue={student?.lastName} placeholder="Apellido" /></Field>
+      <Field label="DNI"><input name="dni" required inputMode="numeric" defaultValue={student?.dni} placeholder="Sin puntos" /></Field>
+      <Field label="Teléfono"><input name="phone" type="tel" required defaultValue={student?.phone} placeholder="Código de área y número" /></Field>
+    </div>
+    {!student && <>
+      <div className="form-section-title">Curso e inscripción</div>
+      <Field label="Curso"><select required value={selectedCourse} onChange={e => {setSelectedCourse(e.target.value); setMonths(d.courses.find(c => c.id === e.target.value)?.referenceMonths ?? []);}}><option value="">Seleccionar curso</option>{d.courses.filter(c => c.active).sort((a,b)=>a.name.localeCompare(b.name)).map(c => <option key={c.id} value={c.id}>{c.name} · {c.period}</option>)}</select></Field>
+      {course && <div key={course.id}>
+        <div className="form-grid"><Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field><Field label="Cuota mensual ($)"><input name="monthlyAmount" type="number" min="0.01" step="0.01" required defaultValue={course.monthlyAmount || ''} /></Field></div>
+        <div className="form-section-title">Meses de referencia · {course.year}</div><p className="form-help">{course.period}. Marcá los meses que corresponde controlar; las cuotas comienzan impagas.</p>
+        <MonthPicker selected={months} onChange={setMonths} />
+        <RegistrationFields />
+      </div>}
+      <p className="hint">Se guardará la ficha, su curso, las cuotas y la inscripción en una sola operación. Para otro curso, abrí la ficha del alumno.</p>
+    </>}
+    <Actions close={close} label={student ? 'Guardar alumno' : 'Guardar e inscribir alumno'} />
+  </form>;
 }
 
 export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close }: {
-  d: Database; courseId?: string; studentId?: string; enrollment?: Enrollment; save: (enrollment: Enrollment) => void; close: () => void;
+  d: Database; courseId?: string; studentId?: string; enrollment?: Enrollment; save: (enrollment: Enrollment, registration?: Charge) => void; close: () => void;
 }) {
   const [selectedCourse, setSelectedCourse] = useState(enrollment?.courseId || courseId || '');
+  const [addRegistration, setAddRegistration] = useState(!enrollment);
   const course = d.courses.find((item) => item.id === selectedCourse);
   const [months, setMonths] = useState<number[]>(enrollment?.referenceMonths ?? course?.referenceMonths ?? []);
   useEffect(() => {
@@ -118,26 +151,30 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
     const form = new FormData(event.currentTarget);
     const selectedStudent = enrollment?.studentId || str(form, 'student');
     const monthlyAmount = round(num(form, 'monthlyAmount'));
-    if (!course || !course.active || !d.students.some((student) => student.id === selectedStudent)) return;
-    if (d.enrollments.some((item) => item.id !== enrollment?.id && item.studentId === selectedStudent && item.courseId === selectedCourse && item.active)) {
-      alert('Este alumno ya tiene una inscripción activa en el curso.');
+    if (!course || (!course.active && !enrollment) || !d.students.some((student) => student.id === selectedStudent)) return;
+    if (d.enrollments.some((item) => item.id !== enrollment?.id && item.studentId === selectedStudent && item.courseId === selectedCourse && item.year === (enrollment?.year ?? course.year))) {
+      alert('Este alumno ya tiene una inscripción en este curso y ciclo. Editá la inscripción existente.');
       return;
     }
     if (!months.length) {
       alert('Seleccioná al menos un mes de referencia para generar el seguimiento de cuotas.');
       return;
     }
-    if (monthlyAmount <= 0) {
+    if (!Number.isFinite(monthlyAmount) || monthlyAmount <= 0) {
       alert('Ingresá el importe mensual correspondiente a este alumno.');
       return;
     }
-    save({
+    const nextEnrollment: Enrollment = {
       id: enrollment?.id || uid(), studentId: selectedStudent, courseId: selectedCourse, year: enrollment?.year ?? course.year,
-      date: enrollment?.date || str(form, 'date'), active: enrollment?.active ?? true,
+      date: enrollment?.date || str(form, 'date') || today(), active: enrollment?.active ?? true,
       referenceMonths: months, monthlyAmount,
-    });
+    };
+    if (!existingRegistration && !addRegistration) { save(nextEnrollment); return; }
+    const registration = readRegistration(form, nextEnrollment, existingRegistration);
+    if (registration) save(nextEnrollment, registration);
   }
 
+  const existingRegistration = d.charges.find(c => c.enrollmentId === enrollment?.id && c.kind === 'registration');
   const selectedStudent = d.students.find((student) => student.id === (enrollment?.studentId || studentId));
   return (
     <form onSubmit={submit}>
@@ -157,7 +194,7 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
       </>}
       <div className="form-grid">
         {!enrollment && <Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field>}
-        <Field label="Importe mensual ($)"><input name="monthlyAmount" type="number" min="0.01" step="0.01" required defaultValue={enrollment?.monthlyAmount ?? course?.monthlyAmount ?? ''} placeholder="Importe acordado" /></Field>
+        <Field label="Importe mensual ($)"><input name="monthlyAmount" type="number" min="0.01" step="0.01" required key={selectedCourse} defaultValue={enrollment?.monthlyAmount ?? (course?.monthlyAmount || '')} placeholder="Importe acordado" /></Field>
       </div>
       {course && <>
         <div className="form-section-title">Meses a controlar · {enrollment?.year ?? course.year}</div>
@@ -166,6 +203,8 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
         <MonthPicker selected={months} onChange={setMonths} />
         {!enrollment && <div className="hint">Se crearán {months.length} registros mensuales para {course.name}. Todos comenzarán como <b>Impaga</b>; Arnaldo podrá marcar manualmente los meses que el alumno haya abonado y registrar pagos parciales.</div>}
       </>}
+      {course && enrollment && !existingRegistration && <label className="registration-opt-in"><input type="checkbox" checked={addRegistration} onChange={e => setAddRegistration(e.target.checked)} /> Agregar registro de inscripción de $10.000 (no modifica los pagos anteriores)</label>}
+      {course && (existingRegistration || addRegistration) && <RegistrationFields key={selectedCourse} existing={existingRegistration} />}
       <Actions close={close} label={enrollment ? 'Guardar inscripción' : 'Registrar inscripción'} />
     </form>
   );
@@ -192,7 +231,7 @@ export function ChargeStatusForm({ charge, save, close }: { charge: Charge; save
   return (
     <form onSubmit={submit}>
       <div className="charge-summary">
-        <div><span>Mes de referencia</span><b>{charge.label}</b></div>
+        <div><span>Concepto</span><b>{charge.label}</b></div>
         <div><span>Importe total</span><b>{charge.amount.toLocaleString('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 })}</b></div>
       </div>
       <Field label="Estado informado por administración"><select value={paymentState} onChange={(event) => setPaymentState(event.target.value as typeof paymentState)}>

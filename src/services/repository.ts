@@ -42,7 +42,7 @@ function normalizeStudent(data: DocumentData, id: string): Student {
 function normalizeEnrollment(data: DocumentData, id: string, courses: Course[], charges: Charge[]): Enrollment {
   const course = courses.find((item) => item.id === String(data.courseId ?? ''));
   const oldCharges = charges.filter((charge) => charge.enrollmentId === id);
-  const inferredMonths = oldCharges.map((charge) => Number(charge.period.slice(5, 7))).filter((month) => month >= 1 && month <= 12);
+  const inferredMonths = oldCharges.filter(c => c.kind !== 'registration').map((charge) => Number(charge.period.slice(5, 7))).filter((month) => month >= 1 && month <= 12);
   return {
     id,
     studentId: String(data.studentId ?? ''),
@@ -62,46 +62,28 @@ function normalizeCharge(data: DocumentData, id: string): Charge {
     id,
     enrollmentId: String(data.enrollmentId ?? ''),
     period,
+    kind: data.kind === 'registration' ? 'registration' : 'monthly',
     label: String(data.label ?? period),
     amount: Number(data.amount ?? 0),
     paidAmount: Number(data.paidAmount ?? 0),
-    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : undefined,
+    ...(typeof data.updatedAt === 'string' ? { updatedAt: data.updatedAt } : {}),
   };
 }
 
 async function seedCatalog() {
   const snapshot = await getDocs(collection(firestore, 'courses'));
-  const existing = new Set(snapshot.docs.map((item) => item.id));
-  const missing = INITIAL_COURSES.filter((course) => !existing.has(course.id));
-  if (!missing.length) return;
-  for (let index = 0; index < missing.length; index += 400) {
-    const batch = writeBatch(firestore);
-    missing.slice(index, index + 400).forEach((course) => batch.set(doc(firestore, 'courses', course.id), course));
-    await batch.commit();
-  }
+  const markerId = '__catalog_initialized';
+  if (snapshot.docs.some(item => item.id === markerId)) return;
+  const batch = writeBatch(firestore);
+  // Existing installations keep their current catalog, including intentional deletions.
+  if (snapshot.empty) INITIAL_COURSES.forEach(course => batch.set(doc(firestore, 'courses', course.id), course));
+  batch.set(doc(firestore, 'courses', markerId), { initialized: true });
+  await batch.commit();
 }
 
 async function readCollection(name: CollectionName) {
   const snapshot = await getDocs(collection(firestore, name));
-  return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-}
-
-async function syncCollection(name: CollectionName, items: Array<{ id: string }>, previous: Array<{ id: string }>) {
-  const nextIds = new Set(items.map((item) => item.id));
-  const removedIds = previous.map((item) => item.id).filter((id) => !nextIds.has(id));
-  const writes: Array<{ type: 'delete'; id: string } | { type: 'set'; id: string; data: { id: string } }> = [];
-  removedIds.forEach((id) => writes.push({ type: 'delete', id }));
-  items.forEach((item) => writes.push({ type: 'set', id: item.id, data: item }));
-
-  for (let index = 0; index < writes.length; index += 400) {
-    const batch = writeBatch(firestore);
-    writes.slice(index, index + 400).forEach((write) => {
-      const reference = doc(firestore, name, write.id);
-      if (write.type === 'delete') batch.delete(reference);
-      else batch.set(reference, write.data);
-    });
-    await batch.commit();
-  }
+  return snapshot.docs.filter(item => name !== 'courses' || item.id !== '__catalog_initialized').map((item) => ({ ...item.data(), id: item.id }));
 }
 
 export const repository = {
@@ -126,8 +108,21 @@ export const repository = {
       enrollments: next.enrollments.map((enrollment) => ({ ...enrollment, referenceMonths: [...new Set(enrollment.referenceMonths)].sort((a, b) => a - b) })),
       charges: next.charges.map((charge) => ({ ...charge, paidAmount: Math.max(0, Math.min(Number(charge.amount || 0), Number(charge.paidAmount || 0))) })),
     };
+    const batch = writeBatch(firestore);
+    let count = 0;
     for (const name of COLLECTIONS) {
-      await syncCollection(name, normalized[name] as Array<{ id: string }>, previous[name] as Array<{ id: string }>);
+      const before = new Map(previous[name].map(item => [item.id, JSON.stringify(item)]));
+      const after = new Set(normalized[name].map(item => item.id));
+      for (const item of previous[name]) {
+        if (!after.has(item.id)) { batch.delete(doc(firestore, name, item.id)); count++; }
+      }
+      for (const item of normalized[name]) {
+        if (before.get(item.id) !== JSON.stringify(item)) {
+          batch.set(doc(firestore, name, item.id), JSON.parse(JSON.stringify(item))); count++;
+        }
+      }
     }
+    if (count > 500) throw new Error('La operación supera el límite de 500 registros. No se guardó ningún cambio.');
+    if (count) await batch.commit();
   },
 };

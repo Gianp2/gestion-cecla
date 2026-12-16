@@ -34,7 +34,8 @@ export type Enrollment = {
 export type Charge = {
   id: string;
   enrollmentId: string;
-  period: string; // YYYY-MM
+  kind?: 'monthly' | 'registration';
+  period: string; // YYYY-MM (mes de referencia o fecha de inscripción)
   label: string;
   amount: number;
   paidAmount: number;
@@ -104,6 +105,7 @@ export function makeCharges(course: Course, enrollment: Enrollment): Charge[] {
       return {
         id: uid(),
         enrollmentId: enrollment.id,
+        kind: 'monthly',
         period,
         label: monthLabel(period),
         amount: round(enrollment.monthlyAmount),
@@ -117,4 +119,10 @@ export function status(_db: Database, charge: Charge) {
   if (charge.amount > 0 && paid >= charge.amount) return 'Pagada';
   if (paid > 0) return 'Pago parcial';
   return 'Impaga';
+}
+
+export const registrationCharges = (charges: Charge[]) => charges.filter(c => c.kind === 'registration');
+export function makeRegistration(enrollment: Enrollment, amount = 10000, paidAmount = 0): Charge {
+  return { id: `${enrollment.id}-registration`, enrollmentId: enrollment.id, kind: 'registration',
+    period: /^\d{4}-\d{2}/.test(enrollment.date) ? enrollment.date.slice(0, 7) : today().slice(0, 7), label: 'Inscripción (única vez)', amount: round(amount), paidAmount: round(paidAmount) };
 }

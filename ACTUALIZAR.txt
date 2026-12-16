@@ -1,53 +1,18 @@
-CECLA GESTIÓN — PROYECTO COMPLETO ACTUALIZADO
+CECLA GESTIÓN — ALTA INTEGRADA E INSCRIPCIONES
 
-Esta carpeta contiene el proyecto completo de CECLA Gestión.
+1. Antes de actualizar, descargá un respaldo desde Configuración.
+2. Extraé este ZIP y copiá su contenido sobre tu carpeta gestioncecla, conservando .git.
+3. Ejecutá npm install y npm run build. Si no hay errores, ejecutá npm run dev.
+4. Probá Nuevo alumno: completá los datos personales, elegí el curso, los meses y el importe mensual. La inscripción se sugiere en $10.000; registrá su estado manualmente.
+5. Para agregar otro curso a un alumno existente, usá su ficha o Inscripciones.
+6. Para inscripciones antiguas, desde Inscripciones > Registrar inscripción, marcá Agregar registro de inscripción y completá su importe y estado. No se crean deudas retroactivas automáticamente.
+7. Los balances y gráficos se actualizan con los registros guardados. El gráfico por período usa el mes de referencia de las cuotas y el mes de alta para las inscripciones, no la fecha efectiva de pago.
+8. En Estado de cuotas o Pagos pendientes, filtrá por concepto para separar inscripción y cuotas. Los reportes CSV incluyen ambos conceptos.
+9. La inscripción es por alumno, curso y ciclo, una sola vez. El importe se puede ajustar por inscripción. No hay cobros en línea.
+10. No hay que crear colecciones nuevas ni volver a publicar reglas: se utiliza charges con el campo kind. Los registros antiguos sin kind se interpretan como cuotas mensuales. Los datos existentes se conservan; no se reinician. El catálogo inicial se carga únicamente si está vacío y se marca para no recrear cursos eliminados.
+11. El guardado usa un lote atómico de Firestore (máximo 500 cambios); si se supera el límite, no se escribe nada. La versión no tiene sincronización simultánea entre dispositivos; recargá antes de editar desde otro dispositivo.
+12. Cuando esté probado, publicá con git add . / git commit -m "Integra alta de alumnos e inscripciones" / git push origin main.
 
-CAMBIO PRINCIPAL
-- Panel principal reorganizado en cuatro indicadores compactos.
-- Resumen financiero con importes y barra de progreso, sin gráficos.
-- Listado de cursos activos y accesos directos.
-- Diseño responsive.
-- Se conserva el login a pantalla completa sin scroll.
-- Se conservan Firebase, autenticación, reglas, PWA, cursos, alumnos e inscripciones.
+Verificación: sintaxis de TypeScript/TSX, modelo financiero y archivo ZIP comprobados. No se pudo instalar dependencias en el entorno de preparación por un error DNS de npm; build completo y prueba con Firebase real pendientes en tu PC.
 
-IMPORTANTE
-El ZIP incluye el código fuente completo, no node_modules ni dist.
-Para usar esta versión, respaldá tu carpeta actual y actualizá los archivos del
-proyecto desde esta carpeta. Si vas a reemplazar toda la carpeta, conservá tu
-carpeta .git actual para no perder el vínculo con GitHub.
-
-INSTALACIÓN EN WINDOWS (CMD)
-1. Abrí CMD dentro de esta carpeta (gestioncecla).
-2. Ejecutá:
-   npm install
-3. Para probar:
-   npm run dev
-4. Para compilar:
-   npm run build
-
-PUBLICAR EN GITHUB
-Después de comprobar el sistema localmente:
-   git add .
-   git commit -m "Actualiza CECLA Gestion y rediseña panel principal"
-   git push origin main
-
-NOTA
-El paquete se verificó en cuanto a estructura e integridad del ZIP. La compilación
-final debe ejecutarse en tu PC con npm run build.
-
-
-GRÁFICOS DEL PANEL PRINCIPAL
-- Evolución mensual: agrupa las cuotas reales por período y separa importe pagado y pendiente.
-- Distribución general: compara los importes pagados y pendientes del total de cuotas.
-- Estado financiero por curso: compara importes reales por capacitación.
-- Los gráficos no usan registros de demostración. Si todavía no hay cuotas registradas,
-  se muestra un estado vacío hasta que existan datos.
-- Los importes se recalculan desde la base de datos cargada por la aplicación.
-
-
-LOADER ANIMADO
-- Loader institucional con el logo CECLA centrado.
-- Anillos orbitales, pulso suave del logo, puntos animados y barra indeterminada.
-- Se muestra durante la preparación inicial y la carga de información.
-- El indicador de guardado también usa un spinner.
-- Respeta la preferencia del sistema para reducir movimiento.
+NAVBAR RESPONSIVE: sin etiqueta Sistema privado, titulo corto en movil, botones de 44 px, estados vacios compactos y cache PWA v4.
