@@ -65,7 +65,19 @@ export const MONTHS = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
 ];
-export const MONTH_OPTIONS = MONTHS.map((label, index) => ({ value: index + 1, label }));
+// Cooperadora: no se cobra cuota mensual en enero ni febrero.
+export const cooperadoraMonths = (months: number[]) => [...new Set(months)].filter(month => Number.isInteger(month) && month >= 3 && month <= 12).sort((a,b) => a-b);
+export const MONTH_OPTIONS = MONTHS.map((label, index) => ({ value: index + 1, label })).filter(option => option.value >= 3);
+export const isSummerMonthlyCharge = (charge: Charge) => charge.kind !== 'registration' && /^\d{4}-(01|02)$/.test(charge.period);
+
+/** Prepara una limpieza sin modificar inscripciones ni pagos históricos. */
+export function summerCleanup(db: Database) {
+  const courses = db.courses.filter(c => c.referenceMonths.some(m => m === 1 || m === 2));
+  const enrollments = db.enrollments.filter(e => e.referenceMonths.some(m => m === 1 || m === 2));
+  const unpaid = db.charges.filter(c => isSummerMonthlyCharge(c) && c.paidAmount === 0);
+  const preserved = db.charges.filter(c => isSummerMonthlyCharge(c) && c.paidAmount !== 0);
+  return { courses, enrollments, unpaid, preserved };
+}
 export const monthLabel = (period: string) => {
   const [year, month] = period.split('-').map(Number);
   if (!year || !month || month < 1 || month > 12) return period;
@@ -97,9 +109,7 @@ export const studentCharges = (db: Database, studentId: string) => db.charges.fi
 export const enrollmentCharges = (db: Database, enrollmentId: string) => db.charges.filter((charge) => charge.enrollmentId === enrollmentId);
 
 export function makeCharges(course: Course, enrollment: Enrollment): Charge[] {
-  return [...new Set(enrollment.referenceMonths)]
-    .sort((a, b) => a - b)
-    .filter((month) => month >= 1 && month <= 12)
+  return cooperadoraMonths(enrollment.referenceMonths)
     .map((month) => {
       const period = `${enrollment.year ?? course.year}-${String(month).padStart(2, '0')}`;
       return {

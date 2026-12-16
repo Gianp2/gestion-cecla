@@ -137,3 +137,7 @@ Se reorganizó el dashboard en cuatro indicadores compactos, un resumen financie
 ## Alta integrada e inscripción única
 
 Las instrucciones vigentes se encuentran en ACTUALIZAR.txt. El alta de un alumno incluye el curso, meses de referencia, cuota mensual e inscripción de pago único por curso y ciclo. Los pagos se almacenan en `charges` con `kind` igual a `monthly` o `registration`. Los documentos históricos sin ese campo se interpretan como cuotas. Las inscripciones existentes no reciben cargos nuevos sin una acción explícita del administrador. Los balances incluyen ambos conceptos y los desglosan. Las reglas de Firestore existentes son compatibles. Se preserva el loader, la PWA y los gráficos.
+
+### Cooperadora
+
+Las cuotas mensuales se generan únicamente de marzo a diciembre. Se puede inscribir a un alumno sin seleccionar meses y registrar solo la inscripción única (importe sugerido $10.000). Los registros anteriores se corrigen explícitamente desde Configuración, con respaldo previo y confirmación. Se conservan todas las inscripciones y los pagos previos, incluso parciales. Ver ACTUALIZAR.txt.

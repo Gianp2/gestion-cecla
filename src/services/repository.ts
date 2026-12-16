@@ -3,10 +3,11 @@ import {
   doc,
   getDocs,
   writeBatch,
+  runTransaction,
   type DocumentData,
 } from 'firebase/firestore';
 import { firestore } from '../lib/firebase';
-import { emptyDatabase, type Database, type Course, type Student, type Enrollment, type Charge } from '../domain/model';
+import { emptyDatabase, cooperadoraMonths, isSummerMonthlyCharge, summerCleanup, type Database, type Course, type Student, type Enrollment, type Charge } from '../domain/model';
 import { INITIAL_COURSES } from '../domain/catalog';
 
 const COLLECTIONS = ['courses', 'students', 'enrollments', 'charges'] as const;
@@ -97,6 +98,48 @@ export const repository = {
     const students = rawStudents.map((item) => normalizeStudent(item, item.id));
     const enrollments = rawEnrollments.map((item) => normalizeEnrollment(item, item.id, courses, charges));
     return { ...emptyDatabase(), courses, students, enrollments, charges };
+  },
+
+  async cleanSummerFees(previous: Database): Promise<Database> {
+    const cleanup = summerCleanup(previous);
+    const changes = [
+      ...cleanup.courses.map(item => ({ name: 'courses' as const, item })),
+      ...cleanup.enrollments.map(item => ({ name: 'enrollments' as const, item })),
+    ];
+    if (changes.length + cleanup.unpaid.length > 500) throw new Error('La limpieza supera el límite de 500 cambios. No se modificó ningún registro.');
+    if (changes.length || cleanup.unpaid.length) {
+      // Solo se actúa tras confirmar. Las lecturas transaccionales impiden borrar
+      // una cuota que recibió un pago desde otra sesión después de abrir el panel.
+      await runTransaction(firestore, async transaction => {
+        const refs = changes.map(({ name, item }) => doc(firestore, name, item.id));
+        const chargeRefs = cleanup.unpaid.map(item => doc(firestore, 'charges', item.id));
+        const snapshots = await Promise.all([...refs, ...chargeRefs].map(ref => transaction.get(ref)));
+        const changed = () => new Error('Los registros cambiaron desde otra sesión. Recargá antes de aplicar la limpieza.');
+        changes.forEach(({ name, item }, i) => {
+          const snapshot = snapshots[i];
+          if (!snapshot.exists()) throw changed();
+          const live = name === 'courses' ? normalizeCourse(snapshot.data(), item.id) : normalizeEnrollment(snapshot.data(), item.id, previous.courses, previous.charges);
+          if (JSON.stringify(live.referenceMonths) !== JSON.stringify(item.referenceMonths)) throw changed();
+        });
+        cleanup.unpaid.forEach((item, i) => {
+          const snapshot = snapshots[changes.length + i];
+          if (!snapshot.exists()) throw changed();
+          const live = normalizeCharge(snapshot.data(), item.id);
+          if (!isSummerMonthlyCharge(live) || live.paidAmount !== 0 || live.period !== item.period || live.enrollmentId !== item.enrollmentId || live.amount !== item.amount) throw changed();
+        });
+        changes.forEach(({ item }, i) => transaction.update(refs[i], { referenceMonths: cooperadoraMonths(item.referenceMonths) }));
+        chargeRefs.forEach(ref => transaction.delete(ref));
+      });
+    }
+    const removed = new Set(cleanup.unpaid.map(item => item.id));
+    const courseIds = new Set(cleanup.courses.map(item => item.id));
+    const enrollmentIds = new Set(cleanup.enrollments.map(item => item.id));
+    return {
+      ...previous,
+      courses: previous.courses.map(c => courseIds.has(c.id) ? { ...c, referenceMonths: cooperadoraMonths(c.referenceMonths) } : c),
+      enrollments: previous.enrollments.map(e => enrollmentIds.has(e.id) ? { ...e, referenceMonths: cooperadoraMonths(e.referenceMonths) } : e),
+      charges: previous.charges.filter(c => !removed.has(c.id)),
+    };
   },
 
   async save(next: Database, previous: Database): Promise<void> {

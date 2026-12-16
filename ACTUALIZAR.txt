@@ -1,4 +1,4 @@
-CECLA GESTIÓN — NOTIFICACIONES TOAST Y ALTA INTEGRADA
+CECLA GESTIÓN — COOPERADORA MARZO A DICIEMBRE
 
 1. Antes de actualizar, descargá un respaldo desde Configuración.
 2. Extraé este ZIP y copiá su contenido sobre tu carpeta gestioncecla, conservando .git.
@@ -11,10 +11,15 @@ CECLA GESTIÓN — NOTIFICACIONES TOAST Y ALTA INTEGRADA
 9. La inscripción es por alumno, curso y ciclo, una sola vez. El importe se puede ajustar por inscripción. No hay cobros en línea.
 10. No hay que crear colecciones nuevas ni volver a publicar reglas: se utiliza charges con el campo kind. Los registros antiguos sin kind se interpretan como cuotas mensuales. Los datos existentes se conservan; no se reinician. El catálogo inicial se carga únicamente si está vacío y se marca para no recrear cursos eliminados.
 11. El guardado usa un lote atómico de Firestore (máximo 500 cambios); si se supera el límite, no se escribe nada. La versión no tiene sincronización simultánea entre dispositivos; recargá antes de editar desde otro dispositivo.
-12. Cuando esté probado, publicá con git add . / git commit -m "Agrega notificaciones toast y mejora avisos" / git push origin main.
+12. Cuando esté probado, publicá con git add . / git commit -m "Corrige meses de Cooperadora y conserva inscripciones" / git push origin main.
 
 Verificación: npm install y npm run build completados correctamente. La prueba visual en navegador y con Firebase real queda pendiente en tu PC.
 
-NAVBAR RESPONSIVE: sin etiqueta Sistema privado, titulo corto en movil, botones de 44 px, estados vacios compactos y cache PWA v5.
+NAVBAR RESPONSIVE: sin etiqueta Sistema privado, titulo corto en movil, botones de 44 px, estados vacios compactos y cache PWA v6.
 
 TOASTS: notificaciones de éxito, error, advertencia e información en inicio de sesión, formularios, guardado, instalación y descargas. Cierre manual, temporizador con barra de progreso, pausa al pasar el cursor o enfocar, máximo 3 avisos simultáneos y respeto a la preferencia de movimiento reducido. Se conservan las confirmaciones de eliminación para evitar borrados accidentales. No se modificaron las reglas ni la estructura de Firebase.
+
+COOPERADORA: enero y febrero ya no aparecen en los selectores de meses de cuota ni se generan cargos mensuales nuevos para esos meses. La fecha de inscripción sí puede pertenecer a cualquier mes. Si querés registrar solo la inscripción, dejá sin seleccionar los meses de Cooperadora; los $10.000 aparecen por defecto y podés indicar si pagó.
+
+REGISTROS ANTERIORES: Configuración > Descargar respaldo de datos; luego Quitar cuotas impagas de enero y febrero. La limpieza requiere confirmación y ajusta cursos e inscripciones, quitando solo cuotas mensuales con pagado = 0. No elimina ningún alumno, inscripción de pago único ni cuota con pago registrado. Si había una cuota parcial en esos meses se conserva íntegramente, incluido su saldo, para revisión administrativa. Se ejecuta como una transacción atómica de hasta 500 cambios con comprobación de modificaciones concurrentes. Si hay más registros, avisará sin aplicar cambios. No se ejecuta automáticamente al iniciar la app.
+ALUMNOS DE PRUEBA: Alumnos > abrir la ficha del alumno > Eliminar alumno > confirmar. Se borran sus registros asociados. Verificá que se trate de un ejemplo y no un alumno real.

@@ -20,7 +20,7 @@ import { repository } from './services/repository';
 import {
   type Database, type Course, type Student, type Enrollment, type Charge,
   balance, courseCharges, studentCharges, enrollmentCharges, makeCharges,
-  money, paidFor, status, round, monthsLabel, monthLabel,
+  money, paidFor, status, round, monthsLabel, monthLabel, cooperadoraMonths, isSummerMonthlyCharge, summerCleanup,
 } from './domain/model';
 import { Heading, SearchBox, Modal, Pill, Progress, Metric, Empty, BalanceLine, Field } from './components/UI';
 import { useToast } from './components/Toast';
@@ -322,11 +322,12 @@ function App() {
   }
 
   function saveEnrollment(enrollment: Enrollment, registration?: Charge) {
+    enrollment = { ...enrollment, referenceMonths: cooperadoraMonths(enrollment.referenceMonths) };
     const course = currentDb.courses.find((item) => item.id === enrollment.courseId);
     if (!course) { notify('warning', 'El curso seleccionado ya no está disponible.'); return; }
     const existingCharges = currentDb.charges.filter((charge) => charge.enrollmentId === enrollment.id && charge.kind !== 'registration');
     const selectedPeriods = new Set(enrollment.referenceMonths.map((month) => `${enrollment.year}-${String(month).padStart(2, '0')}`));
-    const removedPaid = existingCharges.filter((charge) => !selectedPeriods.has(charge.period) && charge.paidAmount > 0);
+    const removedPaid = existingCharges.filter((charge) => !isSummerMonthlyCharge(charge) && !selectedPeriods.has(charge.period) && charge.paidAmount > 0);
     if (removedPaid.length) {
       notify('warning', `No se pueden quitar estos meses porque ya tienen pagos registrados: ${removedPaid.map((charge) => charge.label).join(', ')}. Conservá esos meses para mantener el historial.`);
       return;
@@ -340,7 +341,7 @@ function App() {
       }
       return makeCharges(course, { ...enrollment, referenceMonths: [month] })[0];
     });
-    const nextCharges = currentDb.charges.filter((charge) => charge.enrollmentId !== enrollment.id || (charge.kind === 'registration' && !registration)).concat(nextMonthlyCharges, registration ? [registration] : []);
+    const nextCharges = currentDb.charges.filter((charge) => charge.enrollmentId !== enrollment.id || isSummerMonthlyCharge(charge) || (charge.kind === 'registration' && !registration)).concat(nextMonthlyCharges, registration ? [registration] : []);
     const nextEnrollments = currentDb.enrollments.some((item) => item.id === enrollment.id)
       ? currentDb.enrollments.map((item) => item.id === enrollment.id ? enrollment : item)
       : [...currentDb.enrollments, enrollment];
@@ -366,7 +367,7 @@ function App() {
         const student = currentDb.students.find((item) => item.id === enrollment.studentId);
         return <tr key={charge.id}>
           <td><b>{studentName(student)}</b><small>DNI {student?.dni || '—'}</small></td>
-          <td>{courseName(enrollment.courseId)}</td><td>{charge.label || monthLabel(charge.period)}{charge.kind === 'registration' && <small>{monthLabel(charge.period)}</small>}</td>
+          <td>{courseName(enrollment.courseId)}</td><td>{charge.label || monthLabel(charge.period)}{charge.kind === 'registration' && <small>{monthLabel(charge.period)}</small>}{isSummerMonthlyCharge(charge) && <small>{charge.paidAmount > 0 ? 'Registro anterior a la corrección' : 'Cuota anterior · revisar en Configuración'}</small>}</td>
           <td>{money(charge.amount)}</td><td>{money(paid)}</td><td>{money(Math.max(0, charge.amount - paid))}</td>
           <td><Pill value={status(currentDb, charge)} /></td>
           <td><button className="table-action" onClick={() => open({ kind: 'charge', charge })}><Edit3 size={14} /> Actualizar</button></td>
@@ -377,6 +378,7 @@ function App() {
 
   function Dashboard() {
     const totals = balance(currentDb, currentDb.charges);
+    const cleanup = summerCleanup(currentDb);
     const activeCourses = currentDb.courses.filter((course) => course.active);
     const activeEnrollments = currentDb.enrollments.filter((item) => item.active);
 
@@ -453,6 +455,7 @@ function App() {
         </button>
       </div>
 
+      {(cleanup.unpaid.length > 0 || cleanup.courses.length > 0 || cleanup.enrollments.length > 0) && <div className="panel section"><h2>Actualización de Cooperadora</h2><p>Hay registros anteriores de enero y febrero. Revisá la limpieza en Configuración para quitar las cuotas sin pagos.</p><button onClick={() => nav('/configuracion')}><Settings size={15} /> Revisar actualización</button></div>}
       <div className="dashboard-kpis">
         <article className="dashboard-kpi">
           <div className="dashboard-kpi-top">
@@ -785,7 +788,7 @@ function App() {
     return <>
       <button className="back" onClick={() => nav('/alumnos')}><ArrowLeft size={16} /> Volver a alumnos</button>
       <Heading title={studentName(student)} sub={`Ficha de alumno · DNI ${student.dni}`} action="Inscribir en curso" onAction={() => open({ kind: 'enrollment', studentId: student.id })} />
-      <div className="panel section"><div className="section-head"><div><h2>Información personal</h2><p>Datos de identificación y contacto.</p></div><div className="inline-actions"><button onClick={() => open({ kind: 'student', item: student })}><Edit3 size={15} /> Editar ficha</button><button className="danger-button" onClick={() => deleteStudent(student)}><Trash2 size={15} /> Eliminar</button></div></div>
+      <div className="panel section"><div className="section-head"><div><h2>Información personal</h2><p>Datos de identificación y contacto.</p></div><div className="inline-actions"><button onClick={() => open({ kind: 'student', item: student })}><Edit3 size={15} /> Editar ficha</button><button className="danger-button" onClick={() => deleteStudent(student)}><Trash2 size={15} /> Eliminar alumno</button></div></div>
         <div className="details"><div><small>Nombre</small><b>{student.firstName}</b></div><div><small>Apellido</small><b>{student.lastName}</b></div><div><small>DNI</small><b>{student.dni}</b></div><div><small>Teléfono</small><b><Phone size={14} /> {student.phone}</b></div></div>
       </div>
       <div className="panel section"><h2>Resumen de pagos</h2><BalanceLine {...result} /></div>
@@ -879,7 +882,25 @@ function App() {
     </>;
   }
 
+  async function cleanSummerFees() {
+    if (savingRef.current) return;
+    const cleanup = summerCleanup(currentDb);
+    if (!cleanup.unpaid.length && !cleanup.enrollments.length && !cleanup.courses.length) return;
+    if (!confirm(`Se quitarán ${cleanup.unpaid.length} cuotas de enero/febrero sin pagos y se ajustarán ${cleanup.courses.length} cursos y ${cleanup.enrollments.length} inscripciones. Se conservarán todas las inscripciones y las cuotas con pagos registrados. ¿Continuar? Antes de confirmar, descargá un respaldo.`)) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const next = await repository.cleanSummerFees(currentDb);
+      setDb(next);
+      notify('success', 'Cooperadora actualizada. Las inscripciones y los pagos anteriores se conservaron.');
+    } catch (error) {
+      console.error(error);
+      notify('error', error instanceof Error ? error.message : 'No se pudo completar la limpieza. Recargá e intentá nuevamente.');
+    } finally { savingRef.current = false; setSaving(false); }
+  }
+
   function Config() {
+    const cleanup = summerCleanup(currentDb);
     return <>
       <Heading title="Configuración" sub="Conexión, respaldo y criterios de administración del sistema." />
       <div className="panel section settings-card"><div className="settings-heading"><div className="settings-icon"><ShieldCheck /></div><div><h2>Conexión con Firebase</h2><p>La información se guarda en Cloud Firestore en el proyecto institucional.</p></div><Pill value="Conectado" /></div>
@@ -887,7 +908,7 @@ function App() {
         <div className="settings-actions"><button onClick={() => download('cecla-gestion-respaldo.json', JSON.stringify(currentDb, null, 2), 'application/json')}><Download size={16} /> Descargar respaldo de datos</button><button className="danger-button" onClick={() => void logout()}><LogOut size={16} /> Cerrar sesión</button></div>
       </div>
       <div className="panel section"><h2>Cómo se registran los pagos</h2><p>El sistema no cobra ni procesa dinero. Los pagos de inscripción y de cuotas se registran manualmente. La inscripción se sugiere en $10.000 por alumno y curso, por única vez, y se puede ajustar al inscribir.</p><div className="status-guide"><div><Pill value="Impaga" /><span>No se registró ningún pago para ese concepto.</span></div><div><Pill value="Pago parcial" /><span>Se ingresó un importe menor al total del concepto.</span></div><div><Pill value="Pagada" /><span>Se registró el importe total del concepto.</span></div></div></div>
-      <div className="panel section"><h2>Meses de referencia</h2><p>Cada curso puede tener meses diferentes. Se configuran al editar el curso y se copian a la inscripción. También se pueden ajustar para cada alumno al momento de inscribirlo.</p></div>
+      <div className="panel section"><h2>Cooperadora · marzo a diciembre</h2><p>Enero y febrero no generan cuotas nuevas. La inscripción única es de $10.000 por defecto; puede registrarse sin cuotas mensuales.</p><div className="hint">{cleanup.unpaid.length} cuotas de enero/febrero sin pagos · {cleanup.preserved.length} cuotas con pagos o importes a conservar · {cleanup.courses.length} cursos y {cleanup.enrollments.length} inscripciones por ajustar.</div><p>Para corregir registros anteriores, descargá un respaldo y aplicá esta limpieza. Se conservan íntegramente los pagos previos, incluso parciales, que pueden seguir apareciendo en los balances.</p><div className="settings-actions"><button disabled={saving || (!cleanup.unpaid.length && !cleanup.courses.length && !cleanup.enrollments.length)} onClick={() => void cleanSummerFees()}><RefreshCw size={16} /> Quitar cuotas impagas de enero y febrero</button></div></div>
     </>;
   }
 

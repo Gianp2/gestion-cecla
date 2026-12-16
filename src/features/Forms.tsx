@@ -3,7 +3,7 @@ import { useToast } from '../components/Toast';
 import { Field } from '../components/UI';
 import {
   type Course, type Student, type Database, type Enrollment, type Charge,
-  MONTH_OPTIONS, uid, today, round, makeRegistration,
+  MONTH_OPTIONS, cooperadoraMonths, uid, today, round, makeRegistration,
 } from '../domain/model';
 
 const str = (form: FormData, key: string) => String(form.get(key) || '').trim();
@@ -31,7 +31,7 @@ function MonthPicker({ selected, onChange }: { selected: number[]; onChange: (mo
 }
 
 export function CourseForm({ course, save, close }: { course?: Course; save: (course: Course) => void; close: () => void }) {
-  const [months, setMonths] = useState<number[]>(course?.referenceMonths ?? []);
+  const [months, setMonths] = useState<number[]>(cooperadoraMonths(course?.referenceMonths ?? []));
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -64,7 +64,7 @@ export function CourseForm({ course, save, close }: { course?: Course; save: (co
         <Field label="Cuota mensual sugerida ($)"><input name="monthlyAmount" type="number" min="0" step="0.01" defaultValue={course?.monthlyAmount || ''} placeholder="Se puede definir al inscribir" /></Field>
       </div>
       <div className="form-section-title">Meses que se tomarán como referencia</div>
-      <p className="form-help">Seleccioná únicamente los meses que corresponden a este curso. No se generan cuotas para los meses que queden sin marcar.</p>
+      <p className="form-help">Seleccioná los meses de Cooperadora de marzo a diciembre. Enero y febrero quedan excluidos. No se generan cuotas para meses sin marcar.</p>
       <div className="month-actions"><button type="button" onClick={() => setMonths(MONTH_OPTIONS.map((item) => item.value))}>Seleccionar todos</button><button type="button" onClick={() => setMonths([])}>Limpiar selección</button></div>
       <MonthPicker selected={months} onChange={setMonths} />
       {course && <p className="hint">Los cambios de meses se aplican a las nuevas inscripciones. Las cuotas ya registradas de alumnos existentes se conservan.</p>}
@@ -99,7 +99,7 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
   const notify = useToast();
   const [selectedCourse, setSelectedCourse] = useState(courseId || '');
   const course = d.courses.find(c => c.id === selectedCourse && c.active);
-  const [months, setMonths] = useState<number[]>(course?.referenceMonths ?? []);
+  const [months, setMonths] = useState<number[]>(cooperadoraMonths(course?.referenceMonths ?? []));
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -109,7 +109,7 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
     const person = { id: student?.id || uid(), firstName: str(form,'firstName'), lastName: str(form,'lastName'), dni, phone: str(form,'phone') };
     if (student) { save(person); return; }
     const monthlyAmount = round(num(form,'monthlyAmount'));
-    if (!course || !months.length || !Number.isFinite(monthlyAmount) || monthlyAmount <= 0) { notify('warning', 'Elegí un curso, los meses y el importe mensual.'); return; }
+    if (!course || !Number.isFinite(monthlyAmount) || monthlyAmount < 0 || (months.length > 0 && monthlyAmount <= 0)) { notify('warning', 'Elegí un curso e ingresá un importe válido si seleccionaste meses de Cooperadora.'); return; }
     const enrollment: Enrollment = { id: uid(), studentId: person.id, courseId: course.id, year: course.year, date: str(form,'date'), active:true, referenceMonths:months, monthlyAmount };
     const registration = readRegistration(form,enrollment,notify);
     if (registration) save(person,enrollment,registration);
@@ -124,10 +124,10 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
     </div>
     {!student && <>
       <div className="form-section-title">Curso e inscripción</div>
-      <Field label="Curso"><select required value={selectedCourse} onChange={e => {setSelectedCourse(e.target.value); setMonths(d.courses.find(c => c.id === e.target.value)?.referenceMonths ?? []);}}><option value="">Seleccionar curso</option>{d.courses.filter(c => c.active).sort((a,b)=>a.name.localeCompare(b.name)).map(c => <option key={c.id} value={c.id}>{c.name} · {c.period}</option>)}</select></Field>
+      <Field label="Curso"><select required value={selectedCourse} onChange={e => {setSelectedCourse(e.target.value); setMonths(cooperadoraMonths(d.courses.find(c => c.id === e.target.value)?.referenceMonths ?? []));}}><option value="">Seleccionar curso</option>{d.courses.filter(c => c.active).sort((a,b)=>a.name.localeCompare(b.name)).map(c => <option key={c.id} value={c.id}>{c.name} · {c.period}</option>)}</select></Field>
       {course && <div key={course.id}>
-        <div className="form-grid"><Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field><Field label="Cuota mensual ($)"><input name="monthlyAmount" type="number" min="0.01" step="0.01" required defaultValue={course.monthlyAmount || ''} /></Field></div>
-        <div className="form-section-title">Meses de referencia · {course.year}</div><p className="form-help">{course.period}. Marcá los meses que corresponde controlar; las cuotas comienzan impagas.</p>
+        <div className="form-grid"><Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field><Field label="Cuota mensual de Cooperadora ($)"><input name="monthlyAmount" type="number" min={months.length ? "0.01" : "0"} step="0.01" required={months.length > 0} defaultValue={course.monthlyAmount || ''} /></Field></div>
+        <div className="form-section-title">Meses de referencia · {course.year}</div><p className="form-help">{course.period}. Seleccioná los meses de marzo a diciembre. Si no marcás ninguno, solo se registrará la inscripción.</p>
         <MonthPicker selected={months} onChange={setMonths} />
         <RegistrationFields />
       </div>}
@@ -144,9 +144,9 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
   const [selectedCourse, setSelectedCourse] = useState(enrollment?.courseId || courseId || '');
   const [addRegistration, setAddRegistration] = useState(!enrollment);
   const course = d.courses.find((item) => item.id === selectedCourse);
-  const [months, setMonths] = useState<number[]>(enrollment?.referenceMonths ?? course?.referenceMonths ?? []);
+  const [months, setMonths] = useState<number[]>(cooperadoraMonths(enrollment?.referenceMonths ?? course?.referenceMonths ?? []));
   useEffect(() => {
-    if (!enrollment) setMonths(course?.referenceMonths ?? []);
+    if (!enrollment) setMonths(cooperadoraMonths(course?.referenceMonths ?? []));
   }, [selectedCourse]);
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -159,11 +159,7 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
       notify('warning', 'Este alumno ya tiene una inscripción en este curso y ciclo. Editá la inscripción existente.');
       return;
     }
-    if (!months.length) {
-      notify('warning', 'Seleccioná al menos un mes de referencia para generar el seguimiento de cuotas.');
-      return;
-    }
-    if (!Number.isFinite(monthlyAmount) || monthlyAmount <= 0) {
+    if (!Number.isFinite(monthlyAmount) || monthlyAmount < 0 || (months.length > 0 && monthlyAmount <= 0)) {
       notify('warning', 'Ingresá el importe mensual correspondiente a este alumno.');
       return;
     }
@@ -197,12 +193,12 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
       </>}
       <div className="form-grid">
         {!enrollment && <Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field>}
-        <Field label="Importe mensual ($)"><input name="monthlyAmount" type="number" min="0.01" step="0.01" required key={selectedCourse} defaultValue={enrollment?.monthlyAmount ?? (course?.monthlyAmount || '')} placeholder="Importe acordado" /></Field>
+        <Field label="Cuota mensual de Cooperadora ($)"><input name="monthlyAmount" type="number" min={months.length ? "0.01" : "0"} step="0.01" required={months.length > 0} key={selectedCourse} defaultValue={enrollment?.monthlyAmount ?? (course?.monthlyAmount || '')} placeholder="Importe acordado" /></Field>
       </div>
       {course && <>
         <div className="form-section-title">Meses a controlar · {enrollment?.year ?? course.year}</div>
-        <p className="form-help">Elegí los meses que se tomarán como referencia para esta inscripción. Los meses que ya tengan pagos registrados no se pueden quitar.</p>
-        <div className="month-actions"><button type="button" onClick={() => setMonths(MONTH_OPTIONS.map((item) => item.value))}>Todos los meses</button><button type="button" onClick={() => setMonths([])}>Limpiar</button><button type="button" onClick={() => setMonths([1, 2, 3, 4, 5, 6])}>Primer semestre</button><button type="button" onClick={() => setMonths([7, 8, 9, 10, 11, 12])}>Segundo semestre</button></div>
+        <p className="form-help">Cooperadora se registra de marzo a diciembre. Podés dejar los meses vacíos para registrar solo la inscripción. Los pagos anteriores se conservan.</p>
+        <div className="month-actions"><button type="button" onClick={() => setMonths(MONTH_OPTIONS.map((item) => item.value))}>Marzo a diciembre</button><button type="button" onClick={() => setMonths([])}>Limpiar</button><button type="button" onClick={() => setMonths([3, 4, 5, 6])}>Marzo a junio</button><button type="button" onClick={() => setMonths([7, 8, 9, 10, 11, 12])}>Segundo semestre</button></div>
         <MonthPicker selected={months} onChange={setMonths} />
         {!enrollment && <div className="hint">Se crearán {months.length} registros mensuales para {course.name}. Todos comenzarán como <b>Impaga</b>; Arnaldo podrá marcar manualmente los meses que el alumno haya abonado y registrar pagos parciales.</div>}
       </>}
