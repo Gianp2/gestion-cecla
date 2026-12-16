@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useToast } from '../components/Toast';
 import { Field } from '../components/UI';
 import {
   type Course, type Student, type Database, type Enrollment, type Charge,
@@ -84,17 +85,18 @@ function RegistrationFields({ existing }: { existing?: Charge }) {
     <p className="form-help">No se repite mensualmente. El pago se registra manualmente.</p>
   </div>;
 }
-function readRegistration(form: FormData, enrollment: Enrollment, existing?: Charge): Charge | null {
+function readRegistration(form: FormData, enrollment: Enrollment, notify: ReturnType<typeof useToast>, existing?: Charge): Charge | null {
   const amount = round(num(form, 'registrationAmount'));
   const state = str(form, 'registrationState');
   const paid = state === 'paid' ? amount : state === 'partial' ? round(num(form, 'registrationPaid')) : 0;
   if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(paid) || (state === 'partial' && (paid <= 0 || paid >= amount))) {
-    alert('Revisá el importe de inscripción y el pago parcial.'); return null;
+    notify('warning', 'Revisá el importe de inscripción y el pago parcial.'); return null;
   }
   return { ...makeRegistration(enrollment, amount, paid), ...(existing ? { id: existing.id, period: existing.period } : {}) };
 }
 
 export function StudentForm({ student, save, close, d, courseId }: { student?: Student; save: (student: Student, enrollment?: Enrollment, registration?: Charge) => void; close: () => void; d: Database; courseId?: string }) {
+  const notify = useToast();
   const [selectedCourse, setSelectedCourse] = useState(courseId || '');
   const course = d.courses.find(c => c.id === selectedCourse && c.active);
   const [months, setMonths] = useState<number[]>(course?.referenceMonths ?? []);
@@ -102,14 +104,14 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const dni = str(form, 'dni').replace(/\D/g, '');
-    if (!dni || !str(form,'firstName') || !str(form,'lastName') || !str(form,'phone')) { alert('Completá los datos personales.'); return; }
-    if (d.students.some((item) => item.id !== student?.id && item.dni.replace(/\D/g, '') === dni)) { alert('Ya existe un alumno registrado con ese DNI. Usá su ficha para agregar otro curso.'); return; }
+    if (!dni || !str(form,'firstName') || !str(form,'lastName') || !str(form,'phone')) { notify('warning', 'Completá los datos personales.'); return; }
+    if (d.students.some((item) => item.id !== student?.id && item.dni.replace(/\D/g, '') === dni)) { notify('warning', 'Ya existe un alumno registrado con ese DNI. Usá su ficha para agregar otro curso.'); return; }
     const person = { id: student?.id || uid(), firstName: str(form,'firstName'), lastName: str(form,'lastName'), dni, phone: str(form,'phone') };
     if (student) { save(person); return; }
     const monthlyAmount = round(num(form,'monthlyAmount'));
-    if (!course || !months.length || !Number.isFinite(monthlyAmount) || monthlyAmount <= 0) { alert('Elegí un curso, los meses y el importe mensual.'); return; }
+    if (!course || !months.length || !Number.isFinite(monthlyAmount) || monthlyAmount <= 0) { notify('warning', 'Elegí un curso, los meses y el importe mensual.'); return; }
     const enrollment: Enrollment = { id: uid(), studentId: person.id, courseId: course.id, year: course.year, date: str(form,'date'), active:true, referenceMonths:months, monthlyAmount };
-    const registration = readRegistration(form,enrollment);
+    const registration = readRegistration(form,enrollment,notify);
     if (registration) save(person,enrollment,registration);
   }
   return <form onSubmit={submit}>
@@ -138,6 +140,7 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
 export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close }: {
   d: Database; courseId?: string; studentId?: string; enrollment?: Enrollment; save: (enrollment: Enrollment, registration?: Charge) => void; close: () => void;
 }) {
+  const notify = useToast();
   const [selectedCourse, setSelectedCourse] = useState(enrollment?.courseId || courseId || '');
   const [addRegistration, setAddRegistration] = useState(!enrollment);
   const course = d.courses.find((item) => item.id === selectedCourse);
@@ -151,17 +154,17 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
     const form = new FormData(event.currentTarget);
     const selectedStudent = enrollment?.studentId || str(form, 'student');
     const monthlyAmount = round(num(form, 'monthlyAmount'));
-    if (!course || (!course.active && !enrollment) || !d.students.some((student) => student.id === selectedStudent)) return;
+    if (!course || (!course.active && !enrollment) || !d.students.some((student) => student.id === selectedStudent)) { notify('warning', 'Seleccioná un alumno y un curso disponibles.'); return; }
     if (d.enrollments.some((item) => item.id !== enrollment?.id && item.studentId === selectedStudent && item.courseId === selectedCourse && item.year === (enrollment?.year ?? course.year))) {
-      alert('Este alumno ya tiene una inscripción en este curso y ciclo. Editá la inscripción existente.');
+      notify('warning', 'Este alumno ya tiene una inscripción en este curso y ciclo. Editá la inscripción existente.');
       return;
     }
     if (!months.length) {
-      alert('Seleccioná al menos un mes de referencia para generar el seguimiento de cuotas.');
+      notify('warning', 'Seleccioná al menos un mes de referencia para generar el seguimiento de cuotas.');
       return;
     }
     if (!Number.isFinite(monthlyAmount) || monthlyAmount <= 0) {
-      alert('Ingresá el importe mensual correspondiente a este alumno.');
+      notify('warning', 'Ingresá el importe mensual correspondiente a este alumno.');
       return;
     }
     const nextEnrollment: Enrollment = {
@@ -170,7 +173,7 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
       referenceMonths: months, monthlyAmount,
     };
     if (!existingRegistration && !addRegistration) { save(nextEnrollment); return; }
-    const registration = readRegistration(form, nextEnrollment, existingRegistration);
+    const registration = readRegistration(form, nextEnrollment, notify, existingRegistration);
     if (registration) save(nextEnrollment, registration);
   }
 
@@ -211,6 +214,7 @@ export function EnrollmentForm({ d, courseId, studentId, enrollment, save, close
 }
 
 export function ChargeStatusForm({ charge, save, close }: { charge: Charge; save: (charge: Charge) => void; close: () => void }) {
+  const notify = useToast();
   const current = charge.paidAmount >= charge.amount && charge.amount > 0 ? 'paid' : charge.paidAmount > 0 ? 'partial' : 'unpaid';
   const [paymentState, setPaymentState] = useState<'unpaid' | 'partial' | 'paid'>(current);
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -221,7 +225,7 @@ export function ChargeStatusForm({ charge, save, close }: { charge: Charge; save
     if (paymentState === 'paid') paidAmount = charge.amount;
     if (paymentState === 'partial') {
       if (partial <= 0 || partial >= charge.amount) {
-        alert('El pago parcial debe ser mayor a cero y menor al importe total.');
+        notify('warning', 'El pago parcial debe ser mayor a cero y menor al importe total.');
         return;
       }
       paidAmount = partial;

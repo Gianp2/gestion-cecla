@@ -2081,3 +2081,93 @@ dialog::backdrop { background: rgba(17, 34, 52, .43); backdrop-filter: blur(3px)
   .topbar .header-identity small { font-size: 9px; }
   .topbar .topbar-right { gap: 2px; }
 }
+
+/* Notificaciones globales: compactas, accesibles y sin modificar el layout. */
+.cecla-toast-stack {
+  position: fixed;
+  z-index: 1200;
+  top: max(18px, env(safe-area-inset-top));
+  right: max(20px, env(safe-area-inset-right));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  width: min(380px, calc(100vw - 40px));
+  pointer-events: none;
+}
+.cecla-toast {
+  --toast-accent: #356b99;
+  --toast-tint: #edf5fb;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 30px;
+  gap: 10px;
+  align-items: start;
+  overflow: hidden;
+  padding: 14px 12px 15px 14px;
+  background: #fff;
+  color: #172b40;
+  border: 1px solid #e2e8ef;
+  border-radius: 13px;
+  box-shadow: 0 12px 32px rgba(20, 42, 65, .13), 0 2px 7px rgba(20, 42, 65, .06);
+  pointer-events: auto;
+  animation: cecla-toast-enter .24s cubic-bezier(.2,.8,.2,1) both;
+}
+.cecla-toast--success { --toast-accent: #247553; --toast-tint: #eaf6ee; }
+.cecla-toast--error { --toast-accent: #b44245; --toast-tint: #fceff0; }
+.cecla-toast--warning { --toast-accent: #96601d; --toast-tint: #fff5e4; }
+.cecla-toast-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--toast-accent);
+  background: var(--toast-tint);
+  border-radius: 10px;
+}
+.cecla-toast-copy { min-width: 0; padding-top: 1px; }
+.cecla-toast-copy strong { display: block; font-size: 13px; line-height: 1.35; font-weight: 750; }
+.cecla-toast-copy p { margin: 4px 0 0; color: #4a5d70; font-size: 12.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.cecla-toast .cecla-toast-close {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  min-width: 30px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none;
+  color: #617184;
+  cursor: pointer;
+}
+.cecla-toast .cecla-toast-close:hover { background: #f0f3f6; color: #172b40; }
+.cecla-toast .cecla-toast-close:focus-visible { outline: 2px solid var(--toast-accent); outline-offset: 1px; }
+.cecla-toast-track { position: absolute; inset: auto 0 0; height: 2px; background: var(--toast-tint); }
+.cecla-toast-track span { display: block; width: 100%; height: 100%; background: var(--toast-accent); transform-origin: left; animation-name: cecla-toast-countdown; animation-timing-function: linear; animation-fill-mode: forwards; }
+@keyframes cecla-toast-enter {
+  from { opacity: 0; transform: translateY(-8px) scale(.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes cecla-toast-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 760px) {
+  .cecla-toast-stack {
+    top: max(12px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    width: auto;
+    gap: 8px;
+  }
+  .cecla-toast { padding: 11px 9px 12px 12px; grid-template-columns: 32px minmax(0, 1fr) 40px; gap: 9px; }
+  .cecla-toast-icon { width: 32px; height: 32px; border-radius: 8px; }
+  .cecla-toast .cecla-toast-close { width: 40px; height: 40px; min-width: 40px; min-height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cecla-toast { animation: none; }
+  .cecla-toast-track { display: none; }
+}
+@media print { .cecla-toast-stack { display: none !important; } }

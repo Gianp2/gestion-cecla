@@ -23,6 +23,7 @@ import {
   money, paidFor, status, round, monthsLabel, monthLabel,
 } from './domain/model';
 import { Heading, SearchBox, Modal, Pill, Progress, Metric, Empty, BalanceLine, Field } from './components/UI';
+import { useToast } from './components/Toast';
 import { CourseForm, StudentForm, EnrollmentForm, ChargeStatusForm } from './features/Forms';
 
 type BeforeInstallPromptEvent = Event & {
@@ -55,7 +56,7 @@ const links = [
 const match = (query: string, ...values: string[]) => values.join(' ').toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 const studentName = (student?: Student) => student ? `${student.firstName} ${student.lastName}`.trim() : 'Alumno';
 
-function download(name: string, content: string, type: string) {
+function downloadFile(name: string, content: string, type: string) {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -64,8 +65,8 @@ function download(name: string, content: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function csv(name: string, rows: (string | number)[][]) {
-  download(name, '\ufeff' + rows.map((row) => row.map((value) => `"${String(value).replace(/^[=+@-](?=\D)/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
+function csvFile(name: string, rows: (string | number)[][]) {
+  downloadFile(name, '\ufeff' + rows.map((row) => row.map((value) => `"${String(value).replace(/^[=+@-](?=\D)/, "'$&").replace(/"/g, '""')}"`).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
 }
 
 function LoadingScreen({ message = 'Preparando CECLA Gestión…' }: { message?: string }) {
@@ -99,30 +100,30 @@ function ScrollToTop() {
   return null;
 }
 
-function LoginScreen({ accessDenied, onInstall, installMessage, appInstalled }: { accessDenied: boolean; onInstall: () => void; installMessage: string; appInstalled: boolean }) {
+function LoginScreen({ onInstall, appInstalled }: { onInstall: () => void; appInstalled: boolean }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(accessDenied ? 'Esta cuenta no tiene permisos de administración. Contactá al responsable del sistema.' : '');
+  const notify = useToast();
   const [busy, setBusy] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
+
 
   async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError('');
+    event.preventDefault(); setBusy(true);
     try { await signInWithEmailAndPassword(auth, email.trim(), password); }
     catch (reason) {
       const code = (reason as { code?: string }).code;
-      setError(code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found'
+      notify('error', code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found'
         ? 'El correo o la contraseña no son correctos.'
-        : 'No se pudo iniciar sesión. Revisá la conexión e intentá nuevamente.');
+        : 'No se pudo iniciar sesión. Revisá la conexión e intentá nuevamente.', { title: 'No se pudo ingresar' });
       setBusy(false);
     }
   }
 
   async function resetPassword() {
-    if (!email.trim()) { setError('Ingresá tu correo para enviarte el enlace de recuperación.'); return; }
-    try { await sendPasswordResetEmail(auth, email.trim()); setResetSent(true); setError(''); }
-    catch { setError('No se pudo enviar el correo de recuperación. Verificá la dirección ingresada.'); }
+    if (!email.trim()) { notify('warning', 'Ingresá tu correo para enviarte el enlace de recuperación.'); return; }
+    try { await sendPasswordResetEmail(auth, email.trim()); notify('success', 'Te enviamos un enlace para recuperar tu contraseña.', { title: 'Correo enviado' }); }
+    catch { notify('error', 'No se pudo enviar el correo de recuperación. Verificá la dirección ingresada.'); }
   }
 
   return (
@@ -146,8 +147,6 @@ function LoginScreen({ accessDenied, onInstall, installMessage, appInstalled }: 
               {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>
           </div></Field>
-          {error && <div className="auth-error" role="alert">{error}</div>}
-          {resetSent && <div className="auth-success">Te enviamos un enlace para recuperar tu contraseña.</div>}
           <button className="primary auth-submit" type="submit" disabled={busy}>{busy ? 'Ingresando…' : 'Ingresar al sistema'}</button>
           <button className="text-button" type="button" onClick={resetPassword}>¿Olvidaste tu contraseña?</button>
         </form>
@@ -156,7 +155,6 @@ function LoginScreen({ accessDenied, onInstall, installMessage, appInstalled }: 
             <Download size={16} /> {appInstalled ? 'Aplicación instalada' : 'Instalar CECLA Gestión'}
           </button>
           <small>Accedé más rápido desde el escritorio o la pantalla de inicio.</small>
-          {installMessage && <p className="install-message" role="status">{installMessage}</p>}
         </div>
         <div className="auth-foot"><LockKeyhole size={13} /> Conexión protegida por Firebase Authentication</div>
       </section>
@@ -168,16 +166,14 @@ function LoginScreen({ accessDenied, onInstall, installMessage, appInstalled }: 
 function App() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [accessDenied, setAccessDenied] = useState(false);
   const [db, setDb] = useState<Database | null>(null);
   const [loadError, setLoadError] = useState('');
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [menu, setMenu] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [installMessage, setInstallMessage] = useState('');
   const [appInstalled, setAppInstalled] = useState(false);
-  const [notice, setNotice] = useState('');
+  const notify = useToast();
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const nav = useNavigate();
@@ -199,13 +195,14 @@ function App() {
           profile = await getDoc(profileRef);
         }
         if (!profile.exists() || profile.data().role !== 'admin') {
-          setAccessDenied(true); await signOut(auth); setSaving(false); return;
+          notify('error', 'Esta cuenta no tiene permisos de administración. Contactá al responsable del sistema.', { title: 'Acceso denegado' }); await signOut(auth); setSaving(false); return;
         }
         // La primera carga inicializa el catálogo si está vacío.
         const data = await repository.load();
-        setAuthUser(user); setDb(data); setAccessDenied(false);
+        setAuthUser(user); setDb(data);
       } catch (reason) {
         setLoadError(reason instanceof Error ? reason.message : 'No se pudo conectar con Firebase.');
+        notify('error', 'No se pudo cargar la información institucional.', { title: 'Error de conexión' });
         setAuthUser(user); setDb(null);
       } finally { setSaving(false); }
     });
@@ -224,7 +221,7 @@ function App() {
     const handleInstalled = () => {
       setAppInstalled(true);
       setInstallPrompt(null);
-      setInstallMessage('CECLA Gestión quedó instalada en este dispositivo.');
+      notify('success', 'CECLA Gestión quedó instalada en este dispositivo.', { title: 'Aplicación instalada' });
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
@@ -236,42 +233,42 @@ function App() {
   }, []);
 
   async function handleInstallApp() {
-    setInstallMessage('');
     if (appInstalled) {
-      setInstallMessage('CECLA Gestión ya está instalada en este dispositivo.');
+      notify('info', 'CECLA Gestión ya está instalada en este dispositivo.');
       return;
     }
     if (installPrompt) {
+      try {
       await installPrompt.prompt();
       const choice = await installPrompt.userChoice;
       if (choice.outcome === 'accepted') {
-        setInstallMessage('Se inició la instalación de CECLA Gestión.');
+        notify('info', 'Se inició la instalación de CECLA Gestión.');
       } else {
-        setInstallMessage('Podés instalarla cuando quieras desde esta opción.');
+        notify('info', 'Podés instalarla cuando quieras desde esta opción.');
       }
+      } catch { notify('error', 'No se pudo iniciar la instalación. Intentá nuevamente desde el menú del navegador.'); }
       setInstallPrompt(null);
       return;
     }
 
     const userAgent = navigator.userAgent;
     if (/iPad|iPhone|iPod/.test(userAgent)) {
-      setInstallMessage('Para instalarla en iPhone/iPad: tocá Compartir en Safari y elegí “Agregar a pantalla de inicio”.');
+      notify('info', 'Para instalarla en iPhone/iPad: tocá Compartir en Safari y elegí “Agregar a pantalla de inicio”.');
     } else if (/Android/.test(userAgent)) {
-      setInstallMessage('Abrí el menú ⋮ del navegador y elegí “Instalar aplicación” o “Agregar a pantalla principal”.');
+      notify('info', 'Abrí el menú ⋮ del navegador y elegí “Instalar aplicación” o “Agregar a pantalla principal”.');
     } else {
-      setInstallMessage('Si tu navegador lo permite, abrí el menú del navegador y elegí “Instalar CECLA Gestión” o “Crear acceso directo”.');
+      notify('info', 'Si tu navegador lo permite, abrí el menú del navegador y elegí “Instalar CECLA Gestión” o “Crear acceso directo”.');
     }
   }
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 4200);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
+  async function logout() {
+    try { await signOut(auth); notify('info', 'Cerraste sesión correctamente.', { title: 'Sesión cerrada' }); }
+    catch { notify('error', 'No se pudo cerrar sesión. Intentá nuevamente.'); }
+  }
 
   if (!authReady || (saving && !authUser)) return <LoadingScreen />;
-  if (!authUser) return <LoginScreen accessDenied={accessDenied} onInstall={() => void handleInstallApp()} installMessage={installMessage} appInstalled={appInstalled} />;
-  if (loadError) return <div className="connection-error"><img src="/cecla-logo.webp" alt="CECLA" /><h1>No se pudo cargar la información</h1><p>{loadError}</p><p>Verificá que Firestore esté creado y que las reglas permitan el acceso a tu cuenta administradora.</p><button className="primary" onClick={() => window.location.reload()}><RefreshCw size={16} /> Reintentar</button><button onClick={() => signOut(auth)}>Cerrar sesión</button></div>;
+  if (!authUser) return <LoginScreen onInstall={() => void handleInstallApp()} appInstalled={appInstalled} />;
+  if (loadError) return <div className="connection-error"><img src="/cecla-logo.webp" alt="CECLA" /><h1>No se pudo cargar la información</h1><p>{loadError}</p><p>Verificá que Firestore esté creado y que las reglas permitan el acceso a tu cuenta administradora.</p><button className="primary" onClick={() => window.location.reload()}><RefreshCw size={16} /> Reintentar</button><button onClick={() => void logout()}>Cerrar sesión</button></div>;
   if (!db) return <LoadingScreen message="Cargando información…" />;
 
   // Alias no nulos para que TypeScript conserve el estrechamiento dentro de
@@ -280,14 +277,16 @@ function App() {
   const currentDb = db;
 
   async function commit(next: Database, message: string) {
-    if (savingRef.current) return;
+    if (savingRef.current) return false;
     savingRef.current = true;
     try {
       setSaving(true);
       await repository.save(next, currentDb);
-      setDb(next); setDialog(null); setNotice(message);
+      setDb(next); setDialog(null); notify('success', message); return true;
     } catch (reason) {
-      setNotice(`No se pudo guardar en Firebase: ${reason instanceof Error ? reason.message : 'Error desconocido'}`);
+      console.error('No se pudo guardar en Firebase:', reason);
+      notify('error', reason instanceof Error && reason.message.includes('límite de 500') ? reason.message : 'No se pudieron guardar los cambios. Revisá la conexión e intentá nuevamente.', { title: 'Error al guardar' });
+      return false;
     } finally { savingRef.current = false; setSaving(false); }
   }
 
@@ -297,41 +296,39 @@ function App() {
   const getStudentName = (id: string) => studentName(currentDb.students.find((student) => student.id === id));
   const owner = (charge: Charge) => currentDb.enrollments.find((enrollment) => enrollment.id === charge.enrollmentId);
 
-  function deleteCourse(course: Course) {
+  async function deleteCourse(course: Course) {
     const enrollments = currentDb.enrollments.filter((item) => item.courseId === course.id);
     const enrollmentIds = new Set(enrollments.map((item) => item.id));
     const charges = currentDb.charges.filter((item) => enrollmentIds.has(item.enrollmentId));
     if (!confirm(`¿Eliminar “${course.name}”? También se eliminarán ${enrollments.length} inscripciones y ${charges.length} registros de pago asociados. Esta acción no se puede deshacer.`)) return;
-    void commit({
+    if (await commit({
       ...currentDb,
       courses: currentDb.courses.filter((item) => item.id !== course.id),
       enrollments: currentDb.enrollments.filter((item) => item.courseId !== course.id),
       charges: currentDb.charges.filter((item) => !enrollmentIds.has(item.enrollmentId)),
-    }, 'Curso eliminado correctamente.');
-    nav('/cursos');
+    }, 'Curso eliminado correctamente.')) nav('/cursos');
   }
 
-  function deleteStudent(student: Student) {
+  async function deleteStudent(student: Student) {
     const enrollments = currentDb.enrollments.filter((item) => item.studentId === student.id);
     const enrollmentIds = new Set(enrollments.map((item) => item.id));
     if (!confirm(`¿Eliminar a ${studentName(student)} y todos sus registros de inscripción y cuotas? Esta acción no se puede deshacer.`)) return;
-    void commit({
+    if (await commit({
       ...currentDb,
       students: currentDb.students.filter((item) => item.id !== student.id),
       enrollments: currentDb.enrollments.filter((item) => item.studentId !== student.id),
       charges: currentDb.charges.filter((item) => !enrollmentIds.has(item.enrollmentId)),
-    }, 'Alumno eliminado correctamente.');
-    nav('/alumnos');
+    }, 'Alumno eliminado correctamente.')) nav('/alumnos');
   }
 
   function saveEnrollment(enrollment: Enrollment, registration?: Charge) {
     const course = currentDb.courses.find((item) => item.id === enrollment.courseId);
-    if (!course) return;
+    if (!course) { notify('warning', 'El curso seleccionado ya no está disponible.'); return; }
     const existingCharges = currentDb.charges.filter((charge) => charge.enrollmentId === enrollment.id && charge.kind !== 'registration');
     const selectedPeriods = new Set(enrollment.referenceMonths.map((month) => `${enrollment.year}-${String(month).padStart(2, '0')}`));
     const removedPaid = existingCharges.filter((charge) => !selectedPeriods.has(charge.period) && charge.paidAmount > 0);
     if (removedPaid.length) {
-      alert(`No se pueden quitar estos meses porque ya tienen pagos registrados: ${removedPaid.map((charge) => charge.label).join(', ')}. Conservá esos meses para mantener el historial.`);
+      notify('warning', `No se pueden quitar estos meses porque ya tienen pagos registrados: ${removedPaid.map((charge) => charge.label).join(', ')}. Conservá esos meses para mantener el historial.`);
       return;
     }
     const nextMonthlyCharges = enrollment.referenceMonths.map((month) => {
@@ -354,7 +351,7 @@ function App() {
     const students = currentDb.students.some(item => item.id === student.id) ? currentDb.students.map(item => item.id === student.id ? student : item) : [...currentDb.students, student];
     if (!enrollment) { void commit({ ...currentDb, students }, 'Alumno guardado correctamente.'); return; }
     const course = currentDb.courses.find(item => item.id === enrollment.courseId && item.active);
-    if (!course || !registration) return;
+    if (!course || !registration) { notify('warning', 'Revisá el curso y los datos de inscripción.'); return; }
     void commit({ ...currentDb, students, enrollments: [...currentDb.enrollments, enrollment], charges: [...currentDb.charges, ...makeCharges(course, enrollment), registration] }, 'Alumno, inscripción y cuotas guardados correctamente.');
   }
 
@@ -860,6 +857,16 @@ function App() {
     </>;
   }
 
+  function download(name: string, content: string, type: string) {
+    try { downloadFile(name, content, type); notify('success', 'Se inició la descarga del archivo.', { title: 'Respaldo preparado' }); }
+    catch { notify('error', 'No se pudo preparar el archivo.'); }
+  }
+
+  function csv(name: string, rows: (string | number)[][]) {
+    try { csvFile(name, rows); notify('success', 'Se inició la descarga del reporte.', { title: 'Reporte preparado' }); }
+    catch { notify('error', 'No se pudo preparar el reporte.'); }
+  }
+
   function Reports() {
     return <>
       <Heading title="Reportes" sub="Descargá la información cargada para conservar registros y compartir balances." />
@@ -877,7 +884,7 @@ function App() {
       <Heading title="Configuración" sub="Conexión, respaldo y criterios de administración del sistema." />
       <div className="panel section settings-card"><div className="settings-heading"><div className="settings-icon"><ShieldCheck /></div><div><h2>Conexión con Firebase</h2><p>La información se guarda en Cloud Firestore en el proyecto institucional.</p></div><Pill value="Conectado" /></div>
         <div className="settings-details"><div><small>Proyecto</small><b>gestioncecla-5c5af</b></div><div><small>Autenticación</small><b>Correo y contraseña</b></div><div><small>Base de datos</small><b>Cloud Firestore</b></div><div><small>Cuenta activa</small><b>{currentUser.email || 'Administración'}</b></div></div>
-        <div className="settings-actions"><button onClick={() => download('cecla-gestion-respaldo.json', JSON.stringify(currentDb, null, 2), 'application/json')}><Download size={16} /> Descargar respaldo de datos</button><button className="danger-button" onClick={() => signOut(auth)}><LogOut size={16} /> Cerrar sesión</button></div>
+        <div className="settings-actions"><button onClick={() => download('cecla-gestion-respaldo.json', JSON.stringify(currentDb, null, 2), 'application/json')}><Download size={16} /> Descargar respaldo de datos</button><button className="danger-button" onClick={() => void logout()}><LogOut size={16} /> Cerrar sesión</button></div>
       </div>
       <div className="panel section"><h2>Cómo se registran los pagos</h2><p>El sistema no cobra ni procesa dinero. Los pagos de inscripción y de cuotas se registran manualmente. La inscripción se sugiere en $10.000 por alumno y curso, por única vez, y se puede ajustar al inscribir.</p><div className="status-guide"><div><Pill value="Impaga" /><span>No se registró ningún pago para ese concepto.</span></div><div><Pill value="Pago parcial" /><span>Se ingresó un importe menor al total del concepto.</span></div><div><Pill value="Pagada" /><span>Se registró el importe total del concepto.</span></div></div></div>
       <div className="panel section"><h2>Meses de referencia</h2><p>Cada curso puede tener meses diferentes. Se configuran al editar el curso y se copian a la inscripción. También se pueden ajustar para cada alumno al momento de inscribirlo.</p></div>
@@ -910,7 +917,7 @@ function App() {
         <div className="header-identity"><img src="/cecla-logo.webp" alt="" /><div className="header-identity-copy"><b className="header-title-desktop">Centro de Capacitación Laboral N.º 111</b><b className="header-title-mobile">CECLA Gestión</b><small>Las Parejas · Santa Fe</small></div></div>
         <div className="topbar-right">
           {!appInstalled && <button className="install-topbar" onClick={() => void handleInstallApp()} title="Instalar CECLA Gestión" aria-label="Instalar CECLA Gestión"><Download size={16} /><span>Instalar</span></button>}
-          <button className="icon logout-icon" onClick={() => signOut(auth)} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={18} /></button>
+          <button className="icon logout-icon" onClick={() => void logout()} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={18} /></button>
         </div>
       </header>
       <div className="content">
@@ -924,8 +931,6 @@ function App() {
         <footer>CECLA Gestión <span>·</span> Centro de Capacitación Laboral N.º 111 <span>·</span> Desarrollado por G. Pasquinelli</footer>
       </div>
     </main>
-    {installMessage && <div role="status" className="install-toast">{installMessage}<button className="icon" onClick={() => setInstallMessage('')} aria-label="Cerrar aviso"><X size={15} /></button></div>}
-    {notice && <div role="status" className="toast">{notice}</div>}
     {saving && currentUser && <div className="saving-indicator"><span /> Guardando en Firebase…</div>}
     {dialog && <Modal title={dialog.kind === 'course' ? (dialog.item ? 'Editar curso' : 'Nuevo curso') : dialog.kind === 'student' ? (dialog.item ? 'Editar alumno' : 'Nuevo alumno') : dialog.kind === 'enrollment' ? (dialog.item ? 'Editar inscripción' : 'Nueva inscripción') : 'Actualizar estado de pago'} close={close}>
       {dialog.kind === 'course' && <CourseForm course={dialog.item} close={close} save={(course) => void commit({ ...currentDb, courses: currentDb.courses.some((item) => item.id === course.id) ? currentDb.courses.map((item) => item.id === course.id ? course : item) : [...currentDb.courses, course] }, 'Curso guardado correctamente.')} />}

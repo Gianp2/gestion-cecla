@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cecla-gestion-shell-v4';
+const CACHE_NAME = 'cecla-gestion-shell-v5';
 const APP_SHELL = [
   '/',
   '/index.html',
