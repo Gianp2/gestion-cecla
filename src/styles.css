@@ -2171,3 +2171,22 @@ dialog::backdrop { background: rgba(17, 34, 52, .43); backdrop-filter: blur(3px)
   .cecla-toast-track { display: none; }
 }
 @media print { .cecla-toast-stack { display: none !important; } }
+
+
+/* Acciones directas para cada alumno, juntas sin botones grandes. */
+.student-table-actions {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.student-table-actions button {
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 6px 9px;
+  font-size: 12px;
+}
+@media (max-width: 760px) {
+  .student-table-actions button { min-height: 44px; }
+}

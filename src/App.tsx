@@ -310,6 +310,7 @@ function App() {
   }
 
   async function deleteStudent(student: Student) {
+    if (savingRef.current) return;
     const enrollments = currentDb.enrollments.filter((item) => item.studentId === student.id);
     const enrollmentIds = new Set(enrollments.map((item) => item.id));
     if (!confirm(`¿Eliminar a ${studentName(student)} y todos sus registros de inscripción y cuotas? Esta acción no se puede deshacer.`)) return;
@@ -775,7 +776,7 @@ function App() {
     return <>
       <Heading title="Alumnos" sub="Cargá las fichas personales y vinculá cada persona con uno o más cursos." action="Nuevo alumno" onAction={() => open({ kind: 'student' })} />
       <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar por nombre, apellido, DNI o teléfono…" /></div>
-      <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Nombre y apellido</th><th>DNI</th><th>Teléfono</th><th>Cursos</th><th>Saldo pendiente</th><th /></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><b>{studentName(student)}</b></td><td>{student.dni}</td><td>{student.phone}</td><td>{currentDb.enrollments.filter((item) => item.studentId === student.id && item.active).map(item => courseName(item.courseId)).join(', ') || 'Sin curso'}</td><td>{money(balance(currentDb, studentCharges(currentDb, student.id)).pending)}</td><td><button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button></td></tr>)}</tbody></table> : <Empty text={currentDb.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}</div>
+      <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Nombre y apellido</th><th>DNI</th><th>Teléfono</th><th>Cursos</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><b>{studentName(student)}</b></td><td>{student.dni}</td><td>{student.phone}</td><td>{currentDb.enrollments.filter((item) => item.studentId === student.id && item.active).map(item => courseName(item.courseId)).join(', ') || 'Sin curso'}</td><td>{money(balance(currentDb, studentCharges(currentDb, student.id)).pending)}</td><td><div className="table-actions student-table-actions"><button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button><button type="button" className="danger-button" disabled={saving} aria-label={`Eliminar a ${studentName(student)}`} onClick={() => void deleteStudent(student)}><Trash2 size={14} /> Eliminar</button></div></td></tr>)}</tbody></table> : <Empty text={currentDb.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}</div>
     </>;
   }
 
