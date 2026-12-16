@@ -95,11 +95,19 @@ function readRegistration(form: FormData, enrollment: Enrollment, notify: Return
   return { ...makeRegistration(enrollment, amount, paid), ...(existing ? { id: existing.id, period: existing.period } : {}) };
 }
 
-export function StudentForm({ student, save, close, d, courseId }: { student?: Student; save: (student: Student, enrollment?: Enrollment, registration?: Charge) => void; close: () => void; d: Database; courseId?: string }) {
+export function StudentForm({ student, save, close, d, courseId }: { student?: Student; save: (student: Student, enrollments?: Enrollment[], registrations?: Charge[]) => void; close: () => void; d: Database; courseId?: string }) {
   const notify = useToast();
-  const [selectedCourse, setSelectedCourse] = useState(courseId || '');
-  const course = d.courses.find(c => c.id === selectedCourse && c.active);
-  const [months, setMonths] = useState<number[]>(cooperadoraMonths(course?.referenceMonths ?? []));
+  const [selectedCourses, setSelectedCourses] = useState<string[]>(courseId ? [courseId] : []);
+  const [monthsByCourse, setMonthsByCourse] = useState<Record<string, number[]>>(() => {
+    const course = d.courses.find(c => c.id === courseId);
+    return courseId ? { [courseId]: cooperadoraMonths(course?.referenceMonths ?? []) } : {};
+  });
+  const activeCourses = d.courses.filter(c => c.active).sort((a,b)=>a.name.localeCompare(b.name));
+  function toggleCourse(id: string) {
+    setSelectedCourses(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
+    const course = d.courses.find(c => c.id === id);
+    setMonthsByCourse(current => ({ ...current, [id]: current[id] ?? cooperadoraMonths(course?.referenceMonths ?? []) }));
+  }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -108,11 +116,17 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
     if (d.students.some((item) => item.id !== student?.id && item.dni.replace(/\D/g, '') === dni)) { notify('warning', 'Ya existe un alumno registrado con ese DNI. Usá su ficha para agregar otro curso.'); return; }
     const person = { id: student?.id || uid(), firstName: str(form,'firstName'), lastName: str(form,'lastName'), dni, phone: str(form,'phone') };
     if (student) { save(person); return; }
-    const monthlyAmount = round(num(form,'monthlyAmount'));
-    if (!course || !Number.isFinite(monthlyAmount) || monthlyAmount < 0 || (months.length > 0 && monthlyAmount <= 0)) { notify('warning', 'Elegí un curso e ingresá un importe válido si seleccionaste meses de Cooperadora.'); return; }
-    const enrollment: Enrollment = { id: uid(), studentId: person.id, courseId: course.id, year: course.year, date: str(form,'date'), active:true, referenceMonths:months, monthlyAmount };
-    const registration = readRegistration(form,enrollment,notify);
-    if (registration) save(person,enrollment,registration);
+    if (!selectedCourses.length) { notify('warning', 'Seleccioná al menos un curso.'); return; }
+    const date = str(form, 'date');
+    const enrollments: Enrollment[] = selectedCourses.map(id => {
+      const course = d.courses.find(c => c.id === id)!;
+      const amount = round(num(form, `monthlyAmount-${id}`));
+      return { id: uid(), studentId: person.id, courseId: id, year: course.year, date, active: true, referenceMonths: monthsByCourse[id] ?? [], monthlyAmount: amount };
+    });
+    if (enrollments.some(e => !Number.isFinite(e.monthlyAmount) || e.monthlyAmount < 0 || (e.referenceMonths.length > 0 && e.monthlyAmount <= 0))) { notify('warning', 'Ingresá un importe mensual válido para cada curso con meses de Cooperadora.'); return; }
+    const registrations = enrollments.map(enrollment => readRegistration(form, enrollment, notify)).filter((item): item is Charge => !!item);
+    if (registrations.length !== enrollments.length) return;
+    save(person, enrollments, registrations);
   }
   return <form onSubmit={submit}>
     <div className="form-section-title">Datos del alumno</div>
@@ -123,17 +137,30 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
       <Field label="Teléfono"><input name="phone" type="tel" required defaultValue={student?.phone} placeholder="Código de área y número" /></Field>
     </div>
     {!student && <>
-      <div className="form-section-title">Curso e inscripción</div>
-      <Field label="Curso"><select required value={selectedCourse} onChange={e => {setSelectedCourse(e.target.value); setMonths(cooperadoraMonths(d.courses.find(c => c.id === e.target.value)?.referenceMonths ?? []));}}><option value="">Seleccionar curso</option>{d.courses.filter(c => c.active).sort((a,b)=>a.name.localeCompare(b.name)).map(c => <option key={c.id} value={c.id}>{c.name} · {c.period}</option>)}</select></Field>
-      {course && <div key={course.id}>
-        <div className="form-grid"><Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field><Field label="Cuota mensual de Cooperadora ($)"><input name="monthlyAmount" type="number" min={months.length ? "0.01" : "0"} step="0.01" required={months.length > 0} defaultValue={course.monthlyAmount || ''} /></Field></div>
-        <div className="form-section-title">Meses de referencia · {course.year}</div><p className="form-help">{course.period}. Seleccioná los meses de marzo a diciembre. Si no marcás ninguno, solo se registrará la inscripción.</p>
-        <MonthPicker selected={months} onChange={setMonths} />
+      <div className="form-section-title">Cursos e inscripciones</div>
+      <p className="form-help">Podés seleccionar uno o varios cursos para el mismo alumno. Se generará una inscripción independiente para cada uno.</p>
+      <div className="form-grid">
+        {activeCourses.map(c => <label key={c.id} className="month-option">
+          <input type="checkbox" checked={selectedCourses.includes(c.id)} onChange={() => toggleCourse(c.id)} />
+          <span>{c.name} · {c.year}</span>
+        </label>)}
+      </div>
+      {selectedCourses.length > 0 && <>
+        <Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field>
+        {selectedCourses.map(id => {
+          const c = d.courses.find(item => item.id === id)!;
+          return <div key={id}>
+            <div className="form-section-title">{c.name} · {c.year}</div>
+            <Field label="Cuota mensual de Cooperadora ($)"><input name={`monthlyAmount-${id}`} type="number" min="0" step="0.01" required defaultValue={c.monthlyAmount || ''} placeholder="Importe para este curso" /></Field>
+            <p className="form-help">{c.period}. Seleccioná los meses a controlar para este curso.</p>
+            <MonthPicker selected={monthsByCourse[id] ?? []} onChange={months => setMonthsByCourse(current => ({ ...current, [id]: months }))} />
+          </div>;
+        })}
         <RegistrationFields />
-      </div>}
-      <p className="hint">Se guardará la ficha, su curso, las cuotas y la inscripción en una sola operación. Para otro curso, abrí la ficha del alumno.</p>
+      </>}
+      <p className="hint">Cada curso tendrá sus propias cuotas y su propio registro de inscripción. El alumno se guardará una sola vez.</p>
     </>}
-    <Actions close={close} label={student ? 'Guardar alumno' : 'Guardar e inscribir alumno'} />
+    <Actions close={close} label={student ? 'Guardar alumno' : 'Guardar e inscribir en cursos'} />
   </form>;
 }
 

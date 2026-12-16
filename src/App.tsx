@@ -349,12 +349,14 @@ function App() {
     void commit({ ...currentDb, enrollments: nextEnrollments, charges: nextCharges }, 'Inscripción y meses de referencia guardados.');
   }
 
-  function saveStudent(student: Student, enrollment?: Enrollment, registration?: Charge) {
+  function saveStudent(student: Student, enrollments?: Enrollment[], registrations?: Charge[]) {
     const students = currentDb.students.some(item => item.id === student.id) ? currentDb.students.map(item => item.id === student.id ? student : item) : [...currentDb.students, student];
-    if (!enrollment) { void commit({ ...currentDb, students }, 'Alumno guardado correctamente.'); return; }
-    const course = currentDb.courses.find(item => item.id === enrollment.courseId && item.active);
-    if (!course || !registration) { notify('warning', 'Revisá el curso y los datos de inscripción.'); return; }
-    void commit({ ...currentDb, students, enrollments: [...currentDb.enrollments, enrollment], charges: [...currentDb.charges, ...makeCharges(course, enrollment), registration] }, 'Alumno, inscripción y cuotas guardados correctamente.');
+    if (!enrollments?.length) { void commit({ ...currentDb, students }, 'Alumno guardado correctamente.'); return; }
+    if (!registrations || registrations.length !== enrollments.length) { notify('warning', 'Revisá los datos de inscripción de cada curso.'); return; }
+    const courses = enrollments.map(enrollment => currentDb.courses.find(item => item.id === enrollment.courseId && item.active));
+    if (courses.some(course => !course)) { notify('warning', 'Uno de los cursos seleccionados ya no está disponible.'); return; }
+    const monthlyCharges = enrollments.flatMap((enrollment, index) => makeCharges(courses[index]!, enrollment));
+    void commit({ ...currentDb, students, enrollments: [...currentDb.enrollments, ...enrollments], charges: [...currentDb.charges, ...monthlyCharges, ...registrations] }, 'Alumno inscripto correctamente en todos los cursos seleccionados.');
   }
 
   function ChargeTable({ charges }: { charges: Charge[] }) {
