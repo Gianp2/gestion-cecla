@@ -11,11 +11,11 @@ CECLA GESTIÓN — COOPERADORA MARZO A DICIEMBRE
 9. La inscripción es por alumno, curso y ciclo, una sola vez. El importe se puede ajustar por inscripción. No hay cobros en línea.
 10. No hay que crear colecciones nuevas ni volver a publicar reglas: se utiliza charges con el campo kind. Los registros antiguos sin kind se interpretan como cuotas mensuales. Los datos existentes se conservan; no se reinician. El catálogo inicial se carga únicamente si está vacío y se marca para no recrear cursos eliminados.
 11. El guardado usa un lote atómico de Firestore (máximo 500 cambios); si se supera el límite, no se escribe nada. La versión no tiene sincronización simultánea entre dispositivos; recargá antes de editar desde otro dispositivo.
-12. Cuando esté probado, publicá con git add . / git commit -m "Corrige meses de Cooperadora y conserva inscripciones" / git push origin main.
+12. Cuando esté probado, publicá con git add . / git commit -m "Corrige capa visual de las notificaciones toast" / git push origin main.
 
-Verificación: npm install y npm run build completados correctamente. La prueba visual en navegador y con Firebase real queda pendiente en tu PC.
+Verificación: npm install y npm run build completados correctamente. Prueba en Chromium de escritorio (1280 px) y celular (360 px): error y DNI duplicado visibles delante del modal; cierre manual sin perder datos del formulario; aviso global visible sin modal. Prueba con Firebase real pendiente en tu PC.
 
-NAVBAR RESPONSIVE: sin etiqueta Sistema privado, titulo corto en movil, botones de 44 px, estados vacios compactos y cache PWA v7.
+NAVBAR RESPONSIVE: sin etiqueta Sistema privado, titulo corto en movil, botones de 44 px, estados vacios compactos y cache PWA v8.
 
 TOASTS: notificaciones de éxito, error, advertencia e información en inicio de sesión, formularios, guardado, instalación y descargas. Cierre manual, temporizador con barra de progreso, pausa al pasar el cursor o enfocar, máximo 3 avisos simultáneos y respeto a la preferencia de movimiento reducido. Se conservan las confirmaciones de eliminación para evitar borrados accidentales. No se modificaron las reglas ni la estructura de Firebase.
 
@@ -25,3 +25,5 @@ REGISTROS ANTERIORES: Configuración > Descargar respaldo de datos; luego Quitar
 ALUMNOS DE PRUEBA: Alumnos > en la fila del alumno, botón Eliminar al lado de Ver ficha > confirmar. También se conserva el botón en la ficha. Se borran sus registros asociados. Verificá que se trate de un ejemplo y no un alumno real.
 
 ACCESO DIRECTO: el listado de Alumnos incluye Ver ficha y Eliminar en cada fila. Se mantiene la confirmación y el guardado con notificaciones toast.
+
+TOASTS SOBRE MODALES: se renderizan dentro del dialog nativo abierto para que estén por delante del fondo glass, con fondo opaco, mayor contraste y 10 segundos para errores y advertencias. El modal conserva su control de foco y desplazamiento.

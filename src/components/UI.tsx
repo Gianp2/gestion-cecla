@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X, Search, Plus } from 'lucide-react';
 import { money } from '../domain/model';
+import { useToastModalHost } from './Toast';
 
 export function Heading({
   title,
@@ -53,14 +54,20 @@ export function Modal({
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
+  const registerToastHost = useToastModalHost();
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    registerToastHost(dialog, true);
     const old = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
+      registerToastHost(dialog, false);
+      if (dialog.open) dialog.close();
       document.body.style.overflow = old;
     };
-  }, []);
+  }, [registerToastHost]);
   return (
     <dialog ref={ref} onCancel={(event) => { event.preventDefault(); close(); }} onClick={(event) => { if (event.target === ref.current) close(); }}>
       <div className="modal-head">

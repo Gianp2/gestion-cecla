@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 
 export type ToastKind = 'success' | 'error' | 'warning' | 'info';
@@ -7,6 +8,16 @@ type Notify = (kind: ToastKind, message: string, options?: ToastOptions) => void
 type ToastItem = { id: number; kind: ToastKind; title: string; message: string; duration: number };
 
 const ToastContext = createContext<Notify | null>(null);
+// Un dialog abierto con showModal() está en la capa superior del navegador.
+// El portal debe ser descendiente del dialog para estar por encima del backdrop
+// y poder recibir interacción sin desactivar el bloqueo de foco del modal.
+type SetModalHost = (element: HTMLDialogElement, active: boolean) => void;
+const ToastModalHostContext = createContext<SetModalHost | null>(null);
+export function useToastModalHost() {
+  const setModalHost = useContext(ToastModalHostContext);
+  if (!setModalHost) throw new Error('ToastProvider no está disponible.');
+  return setModalHost;
+}
 const titles: Record<ToastKind, string> = {
   success: 'Operación exitosa', error: 'Ocurrió un problema',
   warning: 'Revisá la información', info: 'Información',
@@ -51,17 +62,26 @@ function ToastCard({ item, dismiss }: { item: ToastItem; dismiss: (id: number) =
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const [modalHost, setModalHost] = useState<HTMLDialogElement | null>(null);
+  const registerModalHost = useCallback<SetModalHost>((element, active) => {
+    setModalHost(previous => active ? element : previous === element ? null : previous);
+  }, []);
   const nextId = useRef(0);
   const dismiss = useCallback((id: number) => setItems(previous => previous.filter(item => item.id !== id)), []);
   const notify = useCallback<Notify>((kind, message, options) => {
-    const item = { id: ++nextId.current, kind, message, title: options?.title ?? titles[kind], duration: options?.duration ?? (kind === 'success' ? 4500 : 8000) };
+    const item = { id: ++nextId.current, kind, message, title: options?.title ?? titles[kind], duration: options?.duration ?? (kind === 'success' ? 4500 : kind === 'error' || kind === 'warning' ? 10000 : 8000) };
     setItems(previous => [...previous.filter(old => old.kind !== kind || old.message !== message), item].slice(-3));
   }, []);
 
   return <ToastContext.Provider value={notify}>
-    {children}
-    <div className="cecla-toast-stack" aria-label="Notificaciones">
-      {items.map(item => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
-    </div>
+    <ToastModalHostContext.Provider value={registerModalHost}>
+      {children}
+      {items.length > 0 && createPortal(
+        <div className={`cecla-toast-stack${modalHost ? ' cecla-toast-stack--modal' : ''}`} aria-label="Notificaciones">
+          {items.map(item => <ToastCard key={item.id} item={item} dismiss={dismiss} />)}
+        </div>,
+        modalHost ?? document.body
+      )}
+    </ToastModalHostContext.Provider>
   </ToastContext.Provider>;
 }
