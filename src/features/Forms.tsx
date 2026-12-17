@@ -73,22 +73,22 @@ export function CourseForm({ course, save, close }: { course?: Course; save: (co
   );
 }
 
-function RegistrationFields({ existing }: { existing?: Charge }) {
+function RegistrationFields({ existing, prefix = '' }: { existing?: Charge; prefix?: string }) {
   const [payment, setPayment] = useState(existing ? existing.paidAmount >= existing.amount ? 'paid' : existing.paidAmount > 0 ? 'partial' : 'unpaid' : 'unpaid');
   return <div className="registration-fields">
     <div className="form-section-title">Inscripción · pago único por curso</div>
     <div className="form-grid">
-      <Field label="Importe de inscripción ($)"><input name="registrationAmount" type="number" min="0.01" step="0.01" required defaultValue={existing?.amount ?? 10000} /></Field>
-      <Field label="Estado de inscripción"><select name="registrationState" value={payment} onChange={e => setPayment(e.target.value)}><option value="unpaid">No pagó</option><option value="paid">Pagó el total</option><option value="partial">Pagó una parte</option></select></Field>
-      {payment === 'partial' && <Field label="Importe abonado ($)"><input name="registrationPaid" type="number" min="0.01" step="0.01" required defaultValue={existing?.paidAmount || ''} /></Field>}
+      <Field label="Importe de inscripción ($)"><input name={prefix + 'registrationAmount'} type="number" min="0.01" step="0.01" required defaultValue={existing?.amount ?? 10000} /></Field>
+      <Field label="Estado de inscripción"><select name={prefix + 'registrationState'} value={payment} onChange={e => setPayment(e.target.value)}><option value="unpaid">No pagó</option><option value="paid">Pagó el total</option><option value="partial">Pagó una parte</option></select></Field>
+      {payment === 'partial' && <Field label="Importe abonado ($)"><input name={prefix + 'registrationPaid'} type="number" min="0.01" step="0.01" required defaultValue={existing?.paidAmount || ''} /></Field>}
     </div>
     <p className="form-help">No se repite mensualmente. El pago se registra manualmente.</p>
   </div>;
 }
-function readRegistration(form: FormData, enrollment: Enrollment, notify: ReturnType<typeof useToast>, existing?: Charge): Charge | null {
-  const amount = round(num(form, 'registrationAmount'));
-  const state = str(form, 'registrationState');
-  const paid = state === 'paid' ? amount : state === 'partial' ? round(num(form, 'registrationPaid')) : 0;
+function readRegistration(form: FormData, enrollment: Enrollment, notify: ReturnType<typeof useToast>, existing?: Charge, prefix = ''): Charge | null {
+  const amount = round(num(form, prefix + 'registrationAmount'));
+  const state = str(form, prefix + 'registrationState');
+  const paid = state === 'paid' ? amount : state === 'partial' ? round(num(form, prefix + 'registrationPaid')) : 0;
   if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(paid) || (state === 'partial' && (paid <= 0 || paid >= amount))) {
     notify('warning', 'Revisá el importe de inscripción y el pago parcial.'); return null;
   }
@@ -102,7 +102,24 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
     const course = d.courses.find(c => c.id === courseId);
     return courseId ? { [courseId]: cooperadoraMonths(course?.referenceMonths ?? []) } : {};
   });
+  const [dniInput, setDniInput] = useState(student?.dni ?? '');
+  const dni = dniInput.replace(/\D/g, '');
+  const matches = dni ? d.students.filter(item => item.dni.replace(/\D/g, '') === dni) : [];
+  const existing = !student && matches.length === 1 && !/^0+$/.test(dni) ? matches[0] : undefined;
+  const ambiguous = !student && matches.length > 1;
+  const alreadyEnrolled = (course: Course) => !!existing && d.enrollments.some(e => e.studentId === existing.id && e.courseId === course.id && e.year === course.year);
   const activeCourses = d.courses.filter(c => c.active).sort((a,b)=>a.name.localeCompare(b.name));
+  const availableCourses = activeCourses.filter(c => !alreadyEnrolled(c));
+  const selectedAvailable = selectedCourses.filter(id => availableCourses.some(c => c.id === id));
+  function changeDni(value: string) {
+    setDniInput(value);
+    const normalized = value.replace(/\D/g, '');
+    const found = d.students.filter(item => item.dni.replace(/\D/g, '') === normalized);
+    if (!student && found.length === 1) {
+      const person = found[0];
+      setSelectedCourses(current => current.filter(id => !d.enrollments.some(e => e.studentId === person.id && e.courseId === id && e.year === d.courses.find(c => c.id === id)?.year)));
+    }
+  }
   function toggleCourse(id: string) {
     setSelectedCourses(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
     const course = d.courses.find(c => c.id === id);
@@ -111,56 +128,58 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const dni = str(form, 'dni').replace(/\D/g, '');
-    if (!dni || !str(form,'firstName') || !str(form,'lastName') || !str(form,'phone')) { notify('warning', 'Completá los datos personales.'); return; }
-    if (d.students.some((item) => item.id !== student?.id && item.dni.replace(/\D/g, '') === dni)) { notify('warning', 'Ya existe un alumno registrado con ese DNI. Usá su ficha para agregar otro curso.'); return; }
-    const person = { id: student?.id || uid(), firstName: str(form,'firstName'), lastName: str(form,'lastName'), dni, phone: str(form,'phone') };
+    if (!dni || (/^0+$/.test(dni) && (!student || dni !== student.dni.replace(/\D/g, '')))) { notify('warning', 'Ingresá un DNI válido, no un número compuesto solo por ceros.'); return; }
+    if (ambiguous || (student && matches.some(item => item.id !== student.id))) { notify('warning', 'Hay más de una ficha asociada a ese DNI. Revisá los registros antes de continuar.'); return; }
+    if (!existing && (!str(form,'firstName') || !str(form,'lastName') || !str(form,'phone'))) { notify('warning', 'Completá los datos personales.'); return; }
+    const person: Student = existing ?? { id: student?.id || uid(), firstName: str(form,'firstName'), lastName: str(form,'lastName'), dni, phone: str(form,'phone') };
     if (student) { save(person); return; }
-    if (!selectedCourses.length) { notify('warning', 'Seleccioná al menos un curso.'); return; }
+    if (!selectedAvailable.length) { notify('warning', 'Seleccioná al menos un curso disponible en el que el alumno no esté inscripto.'); return; }
     const date = str(form, 'date');
-    const enrollments: Enrollment[] = selectedCourses.map(id => {
+    const enrollments: Enrollment[] = selectedAvailable.map(id => {
       const course = d.courses.find(c => c.id === id)!;
       const amount = round(num(form, `monthlyAmount-${id}`));
       return { id: uid(), studentId: person.id, courseId: id, year: course.year, date, active: true, referenceMonths: monthsByCourse[id] ?? [], monthlyAmount: amount };
     });
     if (enrollments.some(e => !Number.isFinite(e.monthlyAmount) || e.monthlyAmount < 0 || (e.referenceMonths.length > 0 && e.monthlyAmount <= 0))) { notify('warning', 'Ingresá un importe mensual válido para cada curso con meses de Cooperadora.'); return; }
-    const registrations = enrollments.map(enrollment => readRegistration(form, enrollment, notify)).filter((item): item is Charge => !!item);
+    const registrations = enrollments.map(enrollment => readRegistration(form, enrollment, notify, undefined, `${enrollment.courseId}-`)).filter((item): item is Charge => !!item);
     if (registrations.length !== enrollments.length) return;
     save(person, enrollments, registrations);
   }
   return <form onSubmit={submit}>
     <div className="form-section-title">Datos del alumno</div>
-    <div className="form-grid">
-      <Field label="Nombre"><input name="firstName" required autoFocus defaultValue={student?.firstName} placeholder="Nombre" /></Field>
-      <Field label="Apellido"><input name="lastName" required defaultValue={student?.lastName} placeholder="Apellido" /></Field>
-      <Field label="DNI"><input name="dni" required inputMode="numeric" defaultValue={student?.dni} placeholder="Sin puntos" /></Field>
-      <Field label="Teléfono"><input name="phone" type="tel" required defaultValue={student?.phone} placeholder="Código de área y número" /></Field>
+    <Field label="DNI"><input name="dni" required autoFocus inputMode="numeric" value={dniInput} onChange={e => changeDni(e.target.value)} placeholder="Ingresá el DNI del alumno" /></Field>
+    {existing && <p className="hint" role="status"><b>Alumno encontrado: {fullName(existing)}.</b> Se utilizará su ficha existente. Seleccioná los cursos nuevos; sus datos y pagos anteriores no cambiarán.</p>}
+    {ambiguous && <p className="hint" role="alert">Hay varias fichas con ese DNI. Revisalas en Alumnos antes de inscribir.</p>}
+    <div className="form-grid" key={existing?.id ?? student?.id ?? 'new'}>
+      <Field label="Nombre"><input name="firstName" required={!existing} readOnly={!!existing} defaultValue={existing?.firstName ?? student?.firstName} placeholder="Nombre" /></Field>
+      <Field label="Apellido"><input name="lastName" required={!existing} readOnly={!!existing} defaultValue={existing?.lastName ?? student?.lastName} placeholder="Apellido" /></Field>
+      <Field label="Teléfono"><input name="phone" type="tel" required={!existing} readOnly={!!existing} defaultValue={existing?.phone ?? student?.phone} placeholder="Código de área y número" /></Field>
     </div>
     {!student && <>
       <div className="form-section-title">Cursos e inscripciones</div>
       <p className="form-help">Podés seleccionar uno o varios cursos para el mismo alumno. Se generará una inscripción independiente para cada uno.</p>
       <div className="form-grid">
-        {activeCourses.map(c => <label key={c.id} className="month-option">
-          <input type="checkbox" checked={selectedCourses.includes(c.id)} onChange={() => toggleCourse(c.id)} />
-          <span>{c.name} · {c.year}</span>
+        {activeCourses.map(c => <label key={c.id} className={`month-option ${selectedAvailable.includes(c.id) ? 'selected' : ''}`}>
+          <input type="checkbox" disabled={alreadyEnrolled(c) || ambiguous} checked={selectedAvailable.includes(c.id)} onChange={() => toggleCourse(c.id)} />
+          <span>{c.name} · {c.year}{alreadyEnrolled(c) ? ' · Ya inscripto' : ''}</span>
         </label>)}
       </div>
-      {selectedCourses.length > 0 && <>
+      {selectedAvailable.length > 0 && !ambiguous && <>
         <Field label="Fecha de inscripción"><input name="date" type="date" required defaultValue={today()} /></Field>
-        {selectedCourses.map(id => {
+        {selectedAvailable.map(id => {
           const c = d.courses.find(item => item.id === id)!;
           return <div key={id}>
             <div className="form-section-title">{c.name} · {c.year}</div>
-            <Field label="Cuota mensual de Cooperadora ($)"><input name={`monthlyAmount-${id}`} type="number" min="0" step="0.01" required defaultValue={c.monthlyAmount || ''} placeholder="Importe para este curso" /></Field>
+            <Field label="Cuota mensual de Cooperadora ($)"><input name={`monthlyAmount-${id}`} type="number" min={monthsByCourse[id]?.length ? "0.01" : "0"} step="0.01" required={!!monthsByCourse[id]?.length} defaultValue={c.monthlyAmount || ''} placeholder="Importe para este curso" /></Field>
             <p className="form-help">{c.period}. Seleccioná los meses a controlar para este curso.</p>
             <MonthPicker selected={monthsByCourse[id] ?? []} onChange={months => setMonthsByCourse(current => ({ ...current, [id]: months }))} />
+            <RegistrationFields prefix={`${id}-`} />
           </div>;
         })}
-        <RegistrationFields />
       </>}
       <p className="hint">Cada curso tendrá sus propias cuotas y su propio registro de inscripción. El alumno se guardará una sola vez.</p>
     </>}
-    <Actions close={close} label={student ? 'Guardar alumno' : 'Guardar e inscribir en cursos'} />
+    <Actions close={close} label={student ? 'Guardar alumno' : existing ? 'Inscribir alumno existente' : 'Guardar e inscribir en cursos'} />
   </form>;
 }
 

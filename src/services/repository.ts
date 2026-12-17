@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  getDocsFromServer,
   writeBatch,
   runTransaction,
   type DocumentData,
@@ -82,22 +83,32 @@ async function seedCatalog() {
   await batch.commit();
 }
 
-async function readCollection(name: CollectionName) {
-  const snapshot = await getDocs(collection(firestore, name));
+async function readCollection(name: CollectionName, fromServer = false) {
+  const ref = collection(firestore, name);
+  const snapshot = await (fromServer ? getDocsFromServer(ref) : getDocs(ref));
   return snapshot.docs.filter(item => name !== 'courses' || item.id !== '__catalog_initialized').map((item) => ({ ...item.data(), id: item.id }));
+}
+
+async function loadDatabase(fromServer = false): Promise<Database> {
+  const [rawCourses, rawStudents, rawEnrollments, rawCharges] = await Promise.all(
+    COLLECTIONS.map(name => readCollection(name, fromServer)),
+  );
+  const courses = rawCourses.map(item => normalizeCourse(item, item.id));
+  const charges = rawCharges.map(item => normalizeCharge(item, item.id));
+  const students = rawStudents.map(item => normalizeStudent(item, item.id));
+  const enrollments = rawEnrollments.map(item => normalizeEnrollment(item, item.id, courses, charges));
+  return { ...emptyDatabase(), courses, students, enrollments, charges };
 }
 
 export const repository = {
   async load(): Promise<Database> {
     await seedCatalog();
-    const [rawCourses, rawStudents, rawEnrollments, rawCharges] = await Promise.all(
-      COLLECTIONS.map((name) => readCollection(name)),
-    );
-    const courses = rawCourses.map((item) => normalizeCourse(item, item.id));
-    const charges = rawCharges.map((item) => normalizeCharge(item, item.id));
-    const students = rawStudents.map((item) => normalizeStudent(item, item.id));
-    const enrollments = rawEnrollments.map((item) => normalizeEnrollment(item, item.id, courses, charges));
-    return { ...emptyDatabase(), courses, students, enrollments, charges };
+    return loadDatabase();
+  },
+
+  // La exportación de Tesorería consulta el servidor y no escribe registros.
+  async loadForExport(): Promise<Database> {
+    return loadDatabase(true);
   },
 
   async cleanSummerFees(previous: Database): Promise<Database> {

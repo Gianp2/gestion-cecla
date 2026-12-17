@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "firebase": "^11.1.0",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",

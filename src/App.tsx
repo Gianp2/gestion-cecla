@@ -326,6 +326,9 @@ function App() {
     enrollment = { ...enrollment, referenceMonths: cooperadoraMonths(enrollment.referenceMonths) };
     const course = currentDb.courses.find((item) => item.id === enrollment.courseId);
     if (!course) { notify('warning', 'El curso seleccionado ya no está disponible.'); return; }
+    if (currentDb.enrollments.some(item => item.id !== enrollment.id && item.studentId === enrollment.studentId && item.courseId === enrollment.courseId && item.year === enrollment.year)) {
+      notify('warning', 'Este alumno ya está inscripto en ese curso y ciclo.'); return;
+    }
     const existingCharges = currentDb.charges.filter((charge) => charge.enrollmentId === enrollment.id && charge.kind !== 'registration');
     const selectedPeriods = new Set(enrollment.referenceMonths.map((month) => `${enrollment.year}-${String(month).padStart(2, '0')}`));
     const removedPaid = existingCharges.filter((charge) => !isSummerMonthlyCharge(charge) && !selectedPeriods.has(charge.period) && charge.paidAmount > 0);
@@ -350,9 +353,24 @@ function App() {
   }
 
   function saveStudent(student: Student, enrollments?: Enrollment[], registrations?: Charge[]) {
-    const students = currentDb.students.some(item => item.id === student.id) ? currentDb.students.map(item => item.id === student.id ? student : item) : [...currentDb.students, student];
+    if (currentDb.students.some(item => item.id !== student.id && item.dni.replace(/\D/g, '') === student.dni.replace(/\D/g, ''))) {
+      notify('warning', 'El DNI ya pertenece a otra ficha. Revisá el alumno antes de guardar.'); return;
+    }
+    const existingStudent = currentDb.students.find(item => item.id === student.id);
+    // Al inscribir una ficha existente, no se reescriben sus datos personales.
+    const students = existingStudent
+      ? (enrollments?.length ? currentDb.students : currentDb.students.map(item => item.id === student.id ? student : item))
+      : [...currentDb.students, student];
     if (!enrollments?.length) { void commit({ ...currentDb, students }, 'Alumno guardado correctamente.'); return; }
     if (!registrations || registrations.length !== enrollments.length) { notify('warning', 'Revisá los datos de inscripción de cada curso.'); return; }
+    const keys = new Set<string>();
+    for (const enrollment of enrollments) {
+      const key = JSON.stringify([enrollment.courseId, enrollment.year]);
+      if (enrollment.studentId !== student.id || keys.has(key) || currentDb.enrollments.some(item => item.studentId === student.id && item.courseId === enrollment.courseId && item.year === enrollment.year)) {
+        notify('warning', 'Revisá los cursos: este alumno ya tiene una inscripción en uno de ellos.'); return;
+      }
+      keys.add(key);
+    }
     const courses = enrollments.map(enrollment => currentDb.courses.find(item => item.id === enrollment.courseId && item.active));
     if (courses.some(course => !course)) { notify('warning', 'Uno de los cursos seleccionados ya no está disponible.'); return; }
     const monthlyCharges = enrollments.flatMap((enrollment, index) => makeCharges(courses[index]!, enrollment));
@@ -774,10 +792,32 @@ function App() {
 
   function Students() {
     const [query, setQuery] = useState('');
+    const [exporting, setExporting] = useState(false);
+    const exportingRef = useRef(false);
+    async function exportExcel() {
+      if (exportingRef.current) return;
+      exportingRef.current = true;
+      setExporting(true);
+      try {
+        const [{ downloadStudentWorkbook }, latest] = await Promise.all([
+          import('./services/studentExcel'),
+          repository.loadForExport(),
+        ]);
+        if (auth.currentUser?.uid !== currentUser.uid) return;
+        await downloadStudentWorkbook(latest);
+        notify('success', 'Se inició la descarga del Excel de todos los alumnos.', { title: 'Informe de Tesorería preparado' });
+      } catch (error) {
+        console.error('No se pudo exportar el Excel:', error);
+        notify('error', 'No se pudo generar el Excel. Revisá la conexión e intentá nuevamente.');
+      } finally {
+        exportingRef.current = false;
+        setExporting(false);
+      }
+    }
     const filtered = currentDb.students.filter((student) => match(query, student.firstName, student.lastName, student.dni, student.phone)).sort((a, b) => studentName(a).localeCompare(studentName(b)));
     return <>
       <Heading title="Alumnos" sub="Cargá las fichas personales y vinculá cada persona con uno o más cursos." action="Nuevo alumno" onAction={() => open({ kind: 'student' })} />
-      <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar por nombre, apellido, DNI o teléfono…" /></div>
+      <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar por nombre, apellido, DNI o teléfono…" /><button type="button" className="primary" disabled={exporting || saving} onClick={() => void exportExcel()} title="Descargar todos los alumnos, sin aplicar el filtro de búsqueda"><Download size={16} /> {exporting ? 'Preparando Excel…' : 'Descargar Excel completo'}</button></div>
       <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Nombre y apellido</th><th>DNI</th><th>Teléfono</th><th>Cursos</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><b>{studentName(student)}</b></td><td>{student.dni}</td><td>{student.phone}</td><td>{currentDb.enrollments.filter((item) => item.studentId === student.id && item.active).map(item => courseName(item.courseId)).join(', ') || 'Sin curso'}</td><td>{money(balance(currentDb, studentCharges(currentDb, student.id)).pending)}</td><td><div className="table-actions student-table-actions"><button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button><button type="button" className="danger-button" disabled={saving} aria-label={`Eliminar a ${studentName(student)}`} onClick={() => void deleteStudent(student)}><Trash2 size={14} /> Eliminar</button></div></td></tr>)}</tbody></table> : <Empty text={currentDb.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}</div>
     </>;
   }
