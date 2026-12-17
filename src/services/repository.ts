@@ -8,7 +8,7 @@ import {
   type DocumentData,
 } from 'firebase/firestore';
 import { firestore } from '../lib/firebase';
-import { emptyDatabase, cooperadoraMonths, isSummerMonthlyCharge, summerCleanup, type Database, type Course, type Student, type Enrollment, type Charge } from '../domain/model';
+import { emptyDatabase, normalizePaymentBreakdown, cooperadoraMonths, isSummerMonthlyCharge, summerCleanup, type Database, type Course, type Student, type Enrollment, type Charge } from '../domain/model';
 import { INITIAL_COURSES } from '../domain/catalog';
 
 const COLLECTIONS = ['courses', 'students', 'enrollments', 'charges'] as const;
@@ -68,6 +68,7 @@ function normalizeCharge(data: DocumentData, id: string): Charge {
     label: String(data.label ?? period),
     amount: Number(data.amount ?? 0),
     paidAmount: Number(data.paidAmount ?? 0),
+    ...(data.paymentBreakdown && typeof data.paymentBreakdown === 'object' ? { paymentBreakdown: normalizePaymentBreakdown(Number(data.amount ?? 0), Number(data.paidAmount ?? 0), data.paymentBreakdown) } : {}),
     ...(typeof data.updatedAt === 'string' ? { updatedAt: data.updatedAt } : {}),
   };
 }
@@ -160,7 +161,7 @@ export const repository = {
       courses: next.courses.map((course) => ({ ...course, monthlyAmount: Number(course.monthlyAmount || 0), referenceMonths: [...new Set(course.referenceMonths)].sort((a, b) => a - b) })),
       students: next.students.map((student) => ({ ...student, firstName: student.firstName.trim(), lastName: student.lastName.trim(), dni: student.dni.trim(), phone: student.phone.trim() })),
       enrollments: next.enrollments.map((enrollment) => ({ ...enrollment, referenceMonths: [...new Set(enrollment.referenceMonths)].sort((a, b) => a - b) })),
-      charges: next.charges.map((charge) => ({ ...charge, paidAmount: Math.max(0, Math.min(Number(charge.amount || 0), Number(charge.paidAmount || 0))) })),
+      charges: next.charges.map((charge) => ({ ...charge, paidAmount: Math.max(0, Math.min(Number(charge.amount || 0), Number(charge.paidAmount || 0))), ...(charge.paymentBreakdown ? { paymentBreakdown: normalizePaymentBreakdown(charge.amount, charge.paidAmount, charge.paymentBreakdown) } : {}) })),
     };
     const batch = writeBatch(firestore);
     let count = 0;

@@ -2217,3 +2217,40 @@ dialog:modal .modal-body { border-radius: 0 0 14px 14px; }
   .cecla-toast .cecla-toast-close { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
   .cecla-toast { grid-template-columns: 32px minmax(0, 1fr) 44px; }
 }
+
+/* Alumnos: tabla legible en escritorio y fichas compactas en pantallas pequeñas. */
+.students-view { min-width: 0; }
+.students-toolbar .search { flex: 1 1 280px; max-width: 520px; min-width: 0; }
+.students-export { flex: 0 0 auto; min-height: 42px; }
+.students-table td { padding: 15px 14px; vertical-align: middle; }
+.students-table .students-name,
+.students-table .students-courses { white-space: normal; overflow-wrap: anywhere; min-width: 135px; }
+.students-table .students-courses { max-width: 310px; line-height: 1.55; }
+.students-table .students-pending { color: #a43737; }
+
+@media screen and (max-width: 900px) {
+  .students-view .page-heading > button { width: 100%; min-height: 44px; justify-content: center; }
+  .students-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 12px; }
+  .students-toolbar .search { width: 100%; min-width: 0; max-width: none; }
+  .students-toolbar .search input { min-width: 0; font-size: 16px; min-height: 44px; }
+  .students-toolbar .students-export { width: 100%; min-height: 44px; justify-content: center; font-size: 13px; }
+  .students-table-wrap:has(.students-table) { background: transparent; border: 0; border-radius: 0; overflow: visible; box-shadow: none; }
+  .students-table { display: block; width: 100%; min-width: 0; white-space: normal; }
+  .students-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .students-table tbody { display: grid; gap: 12px; width: 100%; }
+  .students-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 15px; padding: 16px; border: 1px solid #e2e8f0; border-radius: 13px; background: #fff; box-shadow: 0 2px 8px rgba(18,42,75,.035); }
+  .students-table tbody td { display: block; min-width: 0; max-width: none; padding: 0; border: 0; background: transparent; white-space: normal; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5; }
+  .students-table tbody td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: #65758b; margin-bottom: 3px; }
+  .students-table tbody td.students-name { grid-column: 1 / -1; padding-bottom: 9px; border-bottom: 1px solid #edf1f5; font-size: 15px; }
+  .students-table tbody td.students-courses,
+  .students-table tbody td.students-balance,
+  .students-table tbody td.students-actions { grid-column: 1 / -1; }
+  .students-table tbody td.students-actions { padding-top: 11px; border-top: 1px solid #edf1f5; }
+  .students-table .student-table-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .students-table .student-table-actions button { width: 100%; min-width: 0; min-height: 44px; justify-content: center; font-size: 12px; white-space: normal; }
+  .students-table .students-balance b { font-size: 15px; }
+}
+@media screen and (max-width: 340px) {
+  .students-table tbody tr { padding: 13px; gap: 10px; }
+  .students-table .student-table-actions { grid-template-columns: 1fr; }
+}

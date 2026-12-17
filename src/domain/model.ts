@@ -30,6 +30,9 @@ export type Enrollment = {
   monthlyAmount: number;
 };
 
+/** Importes acumulados por forma de pago; unspecified preserva pagos históricos. */
+export type PaymentBreakdown = { cash: number; transfer: number; unspecified: number };
+
 /** Each document represents one monthly amount for one student's enrollment. */
 export type Charge = {
   id: string;
@@ -39,6 +42,7 @@ export type Charge = {
   label: string;
   amount: number;
   paidAmount: number;
+  paymentBreakdown?: PaymentBreakdown;
   updatedAt?: string;
 };
 
@@ -60,6 +64,38 @@ export const money = (n: number) => new Intl.NumberFormat('es-AR', {
   style: 'currency', currency: 'ARS', maximumFractionDigits: 2,
 }).format(n || 0);
 export const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export function normalizePaymentBreakdown(amount: number, paidAmount: number, raw?: unknown): PaymentBreakdown {
+  const paid = round(Math.max(0, Math.min(Number(amount) || 0, Number(paidAmount) || 0)));
+  if (!raw || typeof raw !== 'object') return { cash: 0, transfer: 0, unspecified: paid };
+  const source = raw as Partial<PaymentBreakdown>;
+  const cash = round(Number(source.cash ?? 0));
+  const transfer = round(Number(source.transfer ?? 0));
+  const unspecified = round(Number(source.unspecified ?? 0));
+  if ([cash, transfer, unspecified].some(n => !Number.isFinite(n) || n < 0) || round(cash + transfer + unspecified) > paid) {
+    return { cash: 0, transfer: 0, unspecified: paid };
+  }
+  return { cash: round(cash), transfer: round(transfer), unspecified: round(paid - round(cash) - round(transfer)) };
+}
+export const paymentBreakdownOf = (charge?: Charge): PaymentBreakdown =>
+  charge ? normalizePaymentBreakdown(charge.amount, charge.paidAmount, charge.paymentBreakdown) : { cash: 0, transfer: 0, unspecified: 0 };
+
+export function sumPaymentBreakdown(charges: Charge[]): PaymentBreakdown {
+  const result = charges.reduce((acc, charge) => {
+    const p = paymentBreakdownOf(charge);
+    return { cash: round(acc.cash + p.cash), transfer: round(acc.transfer + p.transfer), unspecified: round(acc.unspecified + p.unspecified) };
+  }, { cash: 0, transfer: 0, unspecified: 0 });
+  return result;
+}
+export function paymentMethodLabel(charge: Charge): string {
+  const p = paymentBreakdownOf(charge);
+  return [p.cash > 0 ? 'Efectivo' : '', p.transfer > 0 ? 'Transferencia' : '', p.unspecified > 0 ? 'Sin especificar' : ''].filter(Boolean).join(' + ') || '—';
+}
+export function paymentMethodDescription(charge: Charge): string {
+  const p = paymentBreakdownOf(charge);
+  return [p.cash > 0 ? 'Efectivo: ' + money(p.cash) : '', p.transfer > 0 ? 'Transferencia: ' + money(p.transfer) : '', p.unspecified > 0 ? 'Sin especificar: ' + money(p.unspecified) : ''].filter(Boolean).join(' · ') || 'Sin pago';
+}
+
 
 export const MONTHS = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',

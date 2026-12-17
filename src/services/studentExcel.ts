@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { type Database, type Charge, type Enrollment, type Student, round, monthsLabel, monthLabel, today, isSummerMonthlyCharge } from '../domain/model';
+import { type Database, type Charge, type Enrollment, type Student, round, paymentMethodLabel, sumPaymentBreakdown, monthsLabel, monthLabel, today, isSummerMonthlyCharge } from '../domain/model';
 
 type Cell = string | number;
 type Column = { label: string; width: number; format?: 'money' | 'percent' | 'text'; hidden?: boolean };
@@ -30,6 +30,12 @@ const sum = (charges: Charge[]): Totals => {
   return { total: round(total), paid: round(paid), pending: round(Math.max(0, round(total) - round(paid))) };
 };
 const financialColumns = [moneyCol('Total a cobrar'), moneyCol('Pagado'), moneyCol('Pendiente')];
+const methodColumns = [moneyCol('Efectivo'), moneyCol('Transferencia'), moneyCol('Sin especificar')];
+const methodAmounts = (charges: Charge[]) => {
+  const p = sumPaymentBreakdown(charges);
+  return [p.cash, p.transfer, p.unspecified];
+};
+
 const financial = (charges: Charge[]) => {
   const { total, paid, pending } = sum(charges);
   return [total, paid, pending];
@@ -138,6 +144,8 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
     ['Inscripciones a cursos (todas)', db.enrollments.length, '', '', ''],
     ['Cursos activos', db.courses.filter(c => c.active).length, '', '', ''],
   ];
+  const methods = sumPaymentBreakdown(db.charges);
+  summaryRows.push(['Pagado en efectivo (incluido en total)', '', '', methods.cash, ''], ['Pagado por transferencia (incluido en total)', '', '', methods.transfer, ''], ['Pagado sin especificar (histórico)', '', '', methods.unspecified, '']);
   if (missingEnrollment.length || missingStudent.length || missingCourse.length) {
     summaryRows.push(['Registros con datos faltantes (ver detalle)', missingEnrollment.length + count([...missingStudent, ...missingCourse].map(e => e.id)), '', '', '']);
   }
@@ -152,12 +160,12 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
   const identity = (s?: Student): Cell[] => [name(s), s?.dni ?? '', s?.phone ?? ''];
   addTable(book, 'Alumnos', 'Alumnos · situación individual',
     'Una fila por ficha, aunque curse varias capacitaciones. Incluye alumnos sin cursos. ' + snapshot,
-    [...identityCols, col('Cursos y ciclos', 42), ...financialColumns, col('Estado de pago', 16), hiddenId('ID alumno')],
+    [...identityCols, col('Cursos y ciclos', 42), ...financialColumns, col('Estado de pago', 16), ...methodColumns, hiddenId('ID alumno')],
     sortedStudents.map(s => {
       const list = (byStudent.get(s.id) ?? []).slice().sort((a,b) => compare(courseName(a.courseId),courseName(b.courseId)) || a.year-b.year);
       const charges = chargesOf(list);
       const names = list.map(e => courseName(e.courseId) + ' (' + e.year + ')' + (e.active ? '' : ' [inactiva]')).join('\n');
-      return [...identity(s), names || 'Sin curso', ...financial(charges), paymentState(charges), s.id];
+      return [...identity(s), names || 'Sin curso', ...financial(charges), paymentState(charges), ...methodAmounts(charges), s.id];
     }));
 
   // Agrupar por curso y ciclo: no mezclar saldos de ciclos académicos distintos.
@@ -177,12 +185,12 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
   const courseRows: Cell[][] = [...courseGroups.entries()].map(([key,list]) => {
     const [id, year] = JSON.parse(key) as [string,number];
     const c = courses.get(id);
-    return [courseName(id), year, c?.teacher ?? '', count(list.map(e => e.studentId)), ...financial(chargesOf(list)), c ? c.active ? 'Activo' : 'Archivado' : 'Sin ficha', courseTabs.get(id)!, id];
+    return [courseName(id), year, c?.teacher ?? '', count(list.map(e => e.studentId)), ...financial(chargesOf(list)), c ? c.active ? 'Activo' : 'Archivado' : 'Sin ficha', courseTabs.get(id)!, ...methodAmounts(chargesOf(list)), id];
   }).sort((a,b) => compare(String(a[0]),String(b[0])) || Number(a[1])-Number(b[1]));
-  if (missingEnrollment.length) courseRows.push(['Sin inscripción asociada', '', '', 0, ...financial(missingEnrollment), 'Revisar', 'Pagos y cuotas', '']);
+  if (missingEnrollment.length) courseRows.push(['Sin inscripción asociada', '', '', 0, ...financial(missingEnrollment), 'Revisar', 'Pagos y cuotas', ...methodAmounts(missingEnrollment), '']);
   const courseSummary = addTable(book, 'Cursos', 'Cursos · balance por ciclo',
     'Los alumnos pueden figurar en varios cursos. Abrí la hoja individual desde la columna Hoja del curso. ' + snapshot,
-    [col('Curso', 42), col('Ciclo', 10), col('Docente', 29), col('Alumnos vinculados', 17), ...financialColumns, col('Estado curso', 16), col('Hoja del curso', 34), hiddenId('ID curso')], courseRows);
+    [col('Curso', 42), col('Ciclo', 10), col('Docente', 29), col('Alumnos vinculados', 17), ...financialColumns, col('Estado curso', 16), col('Hoja del curso', 34), ...methodColumns, hiddenId('ID curso')], courseRows);
   for (let i = 0; i < courseRows.length; i++) {
     const tabName = String(courseRows[i][8]);
     const target = courseSummary.getCell(i + 5, 9);
@@ -193,12 +201,12 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
   addTable(book, 'Alumnos por curso', 'Alumnos por curso · inscripciones',
     'Una fila por inscripción. Ordenado por curso, ciclo y apellido. Incluye inscripciones inactivas.',
     [col('Curso', 38), col('Ciclo', 10), ...identityCols.slice(0,2), col('Inscripción', 15), col('Estado inscripción', 16),
-      moneyCol('Cuota mensual'), ...financialColumns, col('Meses de referencia', 35), col('Estado de pago',16), hiddenId('ID alumno'), hiddenId('ID inscripción'), hiddenId('ID curso')],
+      moneyCol('Cuota mensual'), ...financialColumns, col('Meses de referencia', 35), col('Estado de pago',16), ...methodColumns, hiddenId('ID alumno'), hiddenId('ID inscripción'), hiddenId('ID curso')],
     sortedEnrollments.map(e => {
       const s = students.get(e.studentId);
       const charges = byEnrollment.get(e.id) ?? [];
       return [courseName(e.courseId), e.year, name(s), s?.dni ?? '', e.date, e.active ? 'Activa' : 'Inactiva', e.monthlyAmount,
-        ...financial(charges), monthsLabel(e.referenceMonths) || 'Sin definir', paymentState(charges), e.studentId, e.id, e.courseId];
+        ...financial(charges), monthsLabel(e.referenceMonths) || 'Sin definir', paymentState(charges), ...methodAmounts(charges), e.studentId, e.id, e.courseId];
     }));
 
   const sortedCharges = db.charges.slice().sort((a,b) => {
@@ -209,14 +217,14 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
       Number(a.kind !== 'registration') - Number(b.kind !== 'registration') || compare(a.period,b.period);
   });
   const detailCols = [col('Curso', 35), col('Ciclo', 10), col('Alumno (apellido y nombre)', 29), col('DNI', 14, 'text'),
-    col('Concepto', 16), col('Período', 23, 'text'), ...financialColumns, col('Estado de pago',16),
+    col('Concepto', 16), col('Período', 23, 'text'), ...financialColumns, col('Estado de pago',16), col('Forma de pago', 30), ...methodColumns,
     col('Referencia del período', 23), col('Observaciones', 32), hiddenId('Última actualización'), hiddenId('Descripción original'), hiddenId('ID inscripción'), hiddenId('ID registro')];
   const detailRow = (c: Charge): Cell[] => {
     const e = enrollments.get(c.enrollmentId);
     const s = students.get(e?.studentId ?? '');
     const notes = [!e ? 'Sin inscripción asociada' : !s ? 'Sin ficha de alumno' : '', e && !courses.has(e.courseId) ? 'Sin ficha de curso' : '', isSummerMonthlyCharge(c) ? 'Registro histórico enero/febrero' : ''].filter(Boolean).join(' · ');
     return [e ? courseName(e.courseId) : 'Sin inscripción', e?.year ?? '', name(s), s?.dni ?? '',
-      c.kind === 'registration' ? 'Inscripción' : 'Cooperadora', /^\d{4}-(0[1-9]|1[0-2])$/.test(c.period) ? c.period + ' · ' + monthLabel(c.period).split(' ')[0] : c.period, ...financial([c]), paymentState([c]), periodType(c), notes, c.updatedAt ?? '', c.label, c.enrollmentId, c.id];
+      c.kind === 'registration' ? 'Inscripción' : 'Cooperadora', /^\d{4}-(0[1-9]|1[0-2])$/.test(c.period) ? c.period + ' · ' + monthLabel(c.period).split(' ')[0] : c.period, ...financial([c]), paymentState([c]), paymentMethodLabel(c), ...methodAmounts([c]), periodType(c), notes, c.updatedAt ?? '', c.label, c.enrollmentId, c.id];
   };
   addTable(book, 'Pagos y cuotas', 'Pagos y cuotas · detalle completo',
     'Una fila por concepto. Pagado es el importe acumulado registrado, no un movimiento de caja. Los datos técnicos están en columnas ocultas; la actualización no equivale a fecha de pago.',
@@ -235,12 +243,12 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
     const sheet = addTable(book, courseTabs.get(id)!, courseName(id),
       `${course?.teacher ? 'Docente: ' + course.teacher + ' · ' : ''}Alumnos: ${count(list.map(e => e.studentId))} · Total: ${formatMoney(b.total)} · Pagado: ${formatMoney(b.paid)} · Pendiente: ${formatMoney(b.pending)}. Incluye todos los ciclos.`,
       [...identityCols.slice(0,2), ...financialColumns, col('Estado de pago', 16), col('Ciclo', 11), col('Teléfono', 18, 'text'),
-       col('Inscripción', 16), col('Estado inscripción', 18), moneyCol('Cuota mensual'), col('Meses de referencia', 37), hiddenId('ID alumno'), hiddenId('ID inscripción')],
+       col('Inscripción', 16), col('Estado inscripción', 18), moneyCol('Cuota mensual'), col('Meses de referencia', 37), ...methodColumns, hiddenId('ID alumno'), hiddenId('ID inscripción')],
       list.map(e => {
         const s = students.get(e.studentId);
         const charges = byEnrollment.get(e.id) ?? [];
         return [name(s), s?.dni ?? '', ...financial(charges), paymentState(charges), e.year, s?.phone ?? '', e.date, e.active ? 'Activa' : 'Inactiva',
-          e.monthlyAmount, monthsLabel(e.referenceMonths) || 'Sin definir', e.studentId, e.id];
+          e.monthlyAmount, monthsLabel(e.referenceMonths) || 'Sin definir', ...methodAmounts(charges), e.studentId, e.id];
       }));
     // Volver al resumen por curso con un vínculo interno.
     const back = sheet.getCell('A3');

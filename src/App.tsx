@@ -20,7 +20,7 @@ import { repository } from './services/repository';
 import {
   type Database, type Course, type Student, type Enrollment, type Charge,
   balance, courseCharges, studentCharges, enrollmentCharges, makeCharges,
-  money, paidFor, status, round, monthsLabel, monthLabel, cooperadoraMonths, isSummerMonthlyCharge, summerCleanup,
+  money, paidFor, status, round, paymentBreakdownOf, paymentMethodLabel, paymentMethodDescription, sumPaymentBreakdown, monthsLabel, monthLabel, cooperadoraMonths, isSummerMonthlyCharge, summerCleanup,
 } from './domain/model';
 import { Heading, SearchBox, Modal, Pill, Progress, Metric, Empty, BalanceLine, Field } from './components/UI';
 import { useToast } from './components/Toast';
@@ -380,7 +380,7 @@ function App() {
   function ChargeTable({ charges }: { charges: Charge[] }) {
     const sorted = charges.slice().sort((a, b) => b.period.localeCompare(a.period));
     return <div className="table-wrap"><table>
-      <thead><tr><th>Alumno</th><th>Curso</th><th>Concepto / mes</th><th>Total</th><th>Pagado</th><th>Saldo</th><th>Estado</th><th /></tr></thead>
+      <thead><tr><th>Alumno</th><th>Curso</th><th>Concepto / mes</th><th>Total</th><th>Pagado / forma de pago</th><th>Saldo</th><th>Estado</th><th /></tr></thead>
       <tbody>{sorted.map((charge) => {
         const enrollment = owner(charge);
         if (!enrollment) return null;
@@ -389,7 +389,7 @@ function App() {
         return <tr key={charge.id}>
           <td><b>{studentName(student)}</b><small>DNI {student?.dni || '—'}</small></td>
           <td>{courseName(enrollment.courseId)}</td><td>{charge.label || monthLabel(charge.period)}{charge.kind === 'registration' && <small>{monthLabel(charge.period)}</small>}{isSummerMonthlyCharge(charge) && <small>{charge.paidAmount > 0 ? 'Registro anterior a la corrección' : 'Cuota anterior · revisar en Configuración'}</small>}</td>
-          <td>{money(charge.amount)}</td><td>{money(paid)}</td><td>{money(Math.max(0, charge.amount - paid))}</td>
+          <td>{money(charge.amount)}</td><td>{money(paid)}{paid > 0 && <small style={{ whiteSpace: 'normal', maxWidth: 200 }}>{paymentMethodDescription(charge)}</small>}</td><td>{money(Math.max(0, charge.amount - paid))}</td>
           <td><Pill value={status(currentDb, charge)} /></td>
           <td><button className="table-action" onClick={() => open({ kind: 'charge', charge })}><Edit3 size={14} /> Actualizar</button></td>
         </tr>;
@@ -815,11 +815,33 @@ function App() {
       }
     }
     const filtered = currentDb.students.filter((student) => match(query, student.firstName, student.lastName, student.dni, student.phone)).sort((a, b) => studentName(a).localeCompare(studentName(b)));
-    return <>
+    return <section className="students-view">
       <Heading title="Alumnos" sub="Cargá las fichas personales y vinculá cada persona con uno o más cursos." action="Nuevo alumno" onAction={() => open({ kind: 'student' })} />
-      <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar por nombre, apellido, DNI o teléfono…" /><button type="button" className="primary" disabled={exporting || saving} onClick={() => void exportExcel()} title="Descargar todos los alumnos, sin aplicar el filtro de búsqueda"><Download size={16} /> {exporting ? 'Preparando Excel…' : 'Descargar Excel completo'}</button></div>
-      <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Nombre y apellido</th><th>DNI</th><th>Teléfono</th><th>Cursos</th><th>Saldo pendiente</th><th>Acciones</th></tr></thead><tbody>{filtered.map((student) => <tr key={student.id}><td><b>{studentName(student)}</b></td><td>{student.dni}</td><td>{student.phone}</td><td>{currentDb.enrollments.filter((item) => item.studentId === student.id && item.active).map(item => courseName(item.courseId)).join(', ') || 'Sin curso'}</td><td>{money(balance(currentDb, studentCharges(currentDb, student.id)).pending)}</td><td><div className="table-actions student-table-actions"><button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button><button type="button" className="danger-button" disabled={saving} aria-label={`Eliminar a ${studentName(student)}`} onClick={() => void deleteStudent(student)}><Trash2 size={14} /> Eliminar</button></div></td></tr>)}</tbody></table> : <Empty text={currentDb.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}</div>
-    </>;
+      <div className="toolbar students-toolbar">
+        <SearchBox value={query} onChange={setQuery} placeholder="Buscar por nombre, apellido, DNI o teléfono…" />
+        <button type="button" className="primary students-export" disabled={exporting || saving} onClick={() => void exportExcel()} title="Descargar todos los alumnos, sin aplicar el filtro de búsqueda"><Download size={16} /> {exporting ? 'Preparando Excel…' : 'Descargar Excel completo'}</button>
+      </div>
+      <div className="panel table-wrap students-table-wrap">
+        {filtered.length ? <table className="students-table" role="table">
+          <thead role="rowgroup"><tr role="row"><th scope="col">Nombre y apellido</th><th scope="col">DNI</th><th scope="col">Teléfono</th><th scope="col">Cursos</th><th scope="col">Saldo pendiente</th><th scope="col">Acciones</th></tr></thead>
+          <tbody role="rowgroup">{filtered.map(student => {
+            const enrolledCourses = currentDb.enrollments.filter(item => item.studentId === student.id && item.active).map(item => courseName(item.courseId));
+            const pending = balance(currentDb, studentCharges(currentDb, student.id)).pending;
+            return <tr key={student.id} role="row">
+              <td className="students-name" role="cell"><b>{studentName(student)}</b></td>
+              <td data-label="DNI" role="cell">{student.dni || '—'}</td>
+              <td data-label="Teléfono" role="cell">{student.phone || '—'}</td>
+              <td data-label="Cursos" className="students-courses" role="cell">{enrolledCourses.length ? enrolledCourses.join(' · ') : 'Sin curso'}</td>
+              <td data-label="Saldo pendiente" className="students-balance" role="cell"><b className={pending > 0 ? 'students-pending' : undefined}>{money(pending)}</b></td>
+              <td className="students-actions" role="cell"><div className="table-actions student-table-actions">
+                <button onClick={() => nav(`/alumnos/${student.id}`)}>Ver ficha <ArrowUpRight size={14} /></button>
+                <button type="button" className="danger-button" disabled={saving} aria-label={`Eliminar a ${studentName(student)}`} onClick={() => void deleteStudent(student)}><Trash2 size={14} /> Eliminar</button>
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </table> : <Empty text={currentDb.students.length ? 'No hay alumnos que coincidan con la búsqueda.' : 'Todavía no hay alumnos cargados. Podés comenzar agregando la primera ficha.'} action="Agregar primer alumno" onAction={() => open({ kind: 'student' })} />}
+      </div>
+    </section>;
   }
 
   function StudentDetail() {
@@ -850,7 +872,7 @@ function App() {
       <div className="toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar alumno o curso…" /></div>
       <div className="panel table-wrap">{filtered.length ? <table><thead><tr><th>Alumno</th><th>DNI</th><th>Curso</th><th>Meses de referencia</th><th>Importe mensual</th><th>Pago de inscripción</th><th>Estado</th><th /></tr></thead><tbody>{filtered.map((enrollment) => {
         const student = currentDb.students.find((item) => item.id === enrollment.studentId);
-        return <tr key={enrollment.id}><td><b>{studentName(student)}</b></td><td>{student?.dni || '—'}</td><td>{courseName(enrollment.courseId)}</td><td>{monthsLabel(enrollment.referenceMonths) || '—'}</td><td>{money(enrollment.monthlyAmount)}</td><td>{(() => { const fee = currentDb.charges.find(c => c.enrollmentId === enrollment.id && c.kind === 'registration'); return fee ? <><Pill value={status(currentDb, fee)} /><small>{money(fee.paidAmount)} / {money(fee.amount)}</small><button className="small" onClick={() => open({ kind: 'charge', charge: fee })}>Actualizar</button></> : <button className="small" onClick={() => open({ kind: 'enrollment', item: enrollment })}>Registrar inscripción</button>; })()}</td><td><Pill value={enrollment.active ? 'Activo' : 'Inactivo'} /></td><td><button onClick={() => nav(`/alumnos/${enrollment.studentId}`)}>Ver alumno <ArrowUpRight size={14} /></button></td></tr>;
+        return <tr key={enrollment.id}><td><b>{studentName(student)}</b></td><td>{student?.dni || '—'}</td><td>{courseName(enrollment.courseId)}</td><td>{monthsLabel(enrollment.referenceMonths) || '—'}</td><td>{money(enrollment.monthlyAmount)}</td><td>{(() => { const fee = currentDb.charges.find(c => c.enrollmentId === enrollment.id && c.kind === 'registration'); return fee ? <><Pill value={status(currentDb, fee)} /><small>{money(fee.paidAmount)} / {money(fee.amount)}</small>{fee.paidAmount > 0 && <small style={{ whiteSpace: 'normal', maxWidth: 200 }}>{paymentMethodDescription(fee)}</small>}<button className="small" onClick={() => open({ kind: 'charge', charge: fee })}>Actualizar</button></> : <button className="small" onClick={() => open({ kind: 'enrollment', item: enrollment })}>Registrar inscripción</button>; })()}</td><td><Pill value={enrollment.active ? 'Activo' : 'Inactivo'} /></td><td><button onClick={() => nav(`/alumnos/${enrollment.studentId}`)}>Ver alumno <ArrowUpRight size={14} /></button></td></tr>;
       })}</tbody></table> : <Empty text="Todavía no hay inscripciones registradas." action="Crear primera inscripción" onAction={() => open({ kind: 'enrollment' })} />}</div>
     </>;
   }
@@ -860,19 +882,23 @@ function App() {
     const [filter, setFilter] = useState(debts ? 'Pendientes' : 'Todas');
     const [concept, setConcept] = useState('all');
     const [courseId, setCourseId] = useState('');
+    const [method, setMethod] = useState<'all'|'cash'|'transfer'|'unspecified'>('all');
     const charges = currentDb.charges.filter((charge) => {
       const enrollment = owner(charge); if (!enrollment) return false;
       const currentStatus = status(currentDb, charge); const pending = paidFor(currentDb, charge.id) < charge.amount;
       return match(query, getStudentName(enrollment.studentId), courseName(enrollment.courseId), charge.label)
         && (!courseId || enrollment.courseId === courseId)
+        && (method === 'all' || paymentBreakdownOf(charge)[method] > 0)
         && (filter === 'Todas' || (filter === 'Pendientes' ? pending : currentStatus === filter))
         && (!debts || pending) && (concept === 'all' || (concept === 'registration' ? charge.kind === 'registration' : charge.kind !== 'registration'));
     });
     const result = balance(currentDb, charges);
+    const methods = sumPaymentBreakdown(charges);
     return <>
       <Heading title={debts ? 'Pagos pendientes' : 'Estado de cuotas'} sub={debts ? 'Identificá las inscripciones y cuotas que todavía no fueron abonadas o están incompletas.' : 'Consultá y actualizá manualmente inscripciones y cuotas.'} />
       <div className="metrics compact-metrics"><Metric label="Total previsto" value={money(result.total)} icon={<FileText />} /><Metric label="Pagado" value={money(result.paid)} icon={<Wallet />} /><Metric label="Pendiente" value={money(result.pending)} icon={<Clock />} /></div>
-      <div className="toolbar filters-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar alumno, curso o mes…" /><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{currentDb.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><select aria-label="Concepto" value={concept} onChange={e => setConcept(e.target.value)}><option value="all">Todos los conceptos</option><option value="registration">Inscripciones</option><option value="monthly">Cuotas mensuales</option></select><select value={filter} onChange={(event) => setFilter(event.target.value)}>{['Todas', 'Pendientes', 'Impaga', 'Pago parcial', 'Pagada'].map((item) => <option key={item}>{item}</option>)}</select></div>
+      <div className="panel section"><h2>Importes pagados por forma de pago</h2><div className="details"><div><small>Efectivo</small><b>{money(methods.cash)}</b></div><div><small>Transferencia</small><b>{money(methods.transfer)}</b></div><div><small>Sin especificar (histórico)</small><b>{money(methods.unspecified)}</b></div></div></div>
+      <div className="toolbar filters-toolbar"><SearchBox value={query} onChange={setQuery} placeholder="Buscar alumno, curso o mes…" /><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{currentDb.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><select aria-label="Concepto" value={concept} onChange={e => setConcept(e.target.value)}><option value="all">Todos los conceptos</option><option value="registration">Inscripciones</option><option value="monthly">Cuotas mensuales</option></select><select aria-label="Forma de pago" value={method} onChange={e => setMethod(e.target.value as typeof method)}><option value="all">Todas las formas de pago</option><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="unspecified">Sin especificar</option></select><select value={filter} onChange={(event) => setFilter(event.target.value)}>{['Todas', 'Pendientes', 'Impaga', 'Pago parcial', 'Pagada'].map((item) => <option key={item}>{item}</option>)}</select></div>
       <div className="panel"><ChargeTable charges={charges} /></div>
     </>;
   }
@@ -887,10 +913,12 @@ function App() {
       return enrollment && courses.some((course) => course.id === enrollment.courseId) && (!month || charge.period === month);
     });
     const result = balance(currentDb, all);
+    const methods = sumPaymentBreakdown(all);
     return <>
       <Heading title="Balances" sub="Control individual por curso y consolidado general de los importes registrados." />
       <div className="toolbar"><select value={year} onChange={(event) => setYear(event.target.value)}><option value="">Todos los ciclos</option>{[...new Set(currentDb.courses.map((course) => course.year))].sort().map((item) => <option key={item}>{item}</option>)}</select><select value={courseId} onChange={(event) => setCourseId(event.target.value)}><option value="">Todos los cursos</option>{currentDb.courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select><label className="filter-label">Mes <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} /></label><button onClick={() => { setYear(''); setMonth(''); setCourseId(''); }}>Limpiar filtros</button></div>
       <div className="metrics"><Metric label="Total previsto" value={money(result.total)} icon={<FileText />} /><Metric label="Total pagado" value={money(result.paid)} icon={<Wallet />} /><Metric label="Saldo pendiente" value={money(result.pending)} icon={<Clock />} /><Metric label="Porcentaje pagado" value={`${result.rate.toFixed(1)}%`} icon={<ChartPie />} /></div>
+      <div className="panel section"><h2>Importes pagados por forma de pago</h2><div className="details"><div><small>Efectivo</small><b>{money(methods.cash)}</b></div><div><small>Transferencia</small><b>{money(methods.transfer)}</b></div><div><small>Sin especificar (histórico)</small><b>{money(methods.unspecified)}</b></div></div></div>
       <div className="panel section"><h2>Balance general</h2><p>Porcentaje del importe previsto que ya fue marcado como pagado.</p><BalanceLine {...result} /><div className="form-grid"><div><h2>Inscripciones</h2><BalanceLine {...balance(currentDb, all.filter(c => c.kind === 'registration'))} /></div><div><h2>Cuotas mensuales</h2><BalanceLine {...balance(currentDb, all.filter(c => c.kind !== 'registration'))} /></div></div></div>
       <div className="panel section"><div className="section-head"><div><h2>Balance por curso</h2><p>Comparación individual de cada capacitación.</p></div></div>
         {courses.length ? <div className="table-wrap"><table><thead><tr><th>Curso</th><th>Previsto</th><th>Pagado</th><th>Inscripciones pagadas</th><th>Cuotas pagadas</th><th>Pendiente</th><th>Avance</th><th>Alumnos</th></tr></thead><tbody>{courses.map((course) => {
@@ -918,7 +946,7 @@ function App() {
       <Heading title="Reportes" sub="Descargá la información cargada para conservar registros y compartir balances." />
       <div className="course-grid">
         <article className="panel course-card report-card"><div className="course-icon"><Users /></div><h2>Listado de alumnos</h2><p>Nombre, apellido, DNI, teléfono y cursos vinculados.</p><button className="primary full" onClick={() => csv('cecla-alumnos.csv', [['Nombre', 'Apellido', 'DNI', 'Teléfono', 'Cursos'], ...currentDb.students.map((student) => [student.firstName, student.lastName, student.dni, student.phone, currentDb.enrollments.filter((item) => item.studentId === student.id).map((item) => courseName(item.courseId)).join(', ')])])}><Download size={16} /> Descargar CSV</button></article>
-        <article className="panel course-card report-card"><div className="course-icon"><CalendarDays /></div><h2>Inscripción y cuotas</h2><p>Importes previstos, pagos parciales y saldos por alumno.</p><button className="primary full" onClick={() => csv('cecla-inscripciones-y-cuotas.csv', [['Alumno', 'DNI', 'Curso', 'Concepto', 'Período', 'Importe', 'Pagado', 'Saldo', 'Estado'], ...currentDb.charges.map((charge) => { const enrollment = owner(charge); const student = currentDb.students.find((item) => item.id === enrollment?.studentId); const paid = paidFor(currentDb, charge.id); return [studentName(student), student?.dni || '', enrollment ? courseName(enrollment.courseId) : '', charge.label, charge.period, charge.amount, paid, round(charge.amount - paid), status(currentDb, charge)]; })])}><Download size={16} /> Descargar CSV</button></article>
+        <article className="panel course-card report-card"><div className="course-icon"><CalendarDays /></div><h2>Inscripción y cuotas</h2><p>Importes previstos, pagos parciales y saldos por alumno.</p><button className="primary full" onClick={() => csv('cecla-inscripciones-y-cuotas.csv', [['Alumno', 'DNI', 'Curso', 'Concepto', 'Período', 'Importe', 'Pagado', 'Saldo', 'Estado', 'Forma de pago', 'Efectivo', 'Transferencia', 'Sin especificar'], ...currentDb.charges.map((charge) => { const enrollment = owner(charge); const student = currentDb.students.find((item) => item.id === enrollment?.studentId); const paid = paidFor(currentDb, charge.id); return [studentName(student), student?.dni || '', enrollment ? courseName(enrollment.courseId) : '', charge.label, charge.period, charge.amount, paid, round(charge.amount - paid), status(currentDb, charge), paymentMethodLabel(charge), paymentBreakdownOf(charge).cash, paymentBreakdownOf(charge).transfer, paymentBreakdownOf(charge).unspecified]; })])}><Download size={16} /> Descargar CSV</button></article>
         <article className="panel course-card report-card"><div className="course-icon"><BookOpen /></div><h2>Balance por curso</h2><p>Resumen individual de cada capacitación.</p><button className="primary full" onClick={() => csv('cecla-balance-cursos.csv', [['Curso', 'Alumnos', 'Total previsto', 'Pagado', 'Inscripciones pagadas', 'Cuotas pagadas', 'Pendiente', 'Porcentaje pagado'], ...currentDb.courses.map((course) => { const current = balance(currentDb, courseCharges(currentDb, course.id)); return [course.name, currentDb.enrollments.filter((item) => item.courseId === course.id).length, current.total, current.paid, balance(currentDb, courseCharges(currentDb, course.id).filter(c => c.kind === 'registration')).paid, balance(currentDb, courseCharges(currentDb, course.id).filter(c => c.kind !== 'registration')).paid, current.pending, current.rate.toFixed(2) + '%']; })])}><Download size={16} /> Descargar CSV</button></article>
         <article className="panel course-card report-card"><div className="course-icon"><ChartPie /></div><h2>Balance general</h2><p>Totales consolidados de todos los cursos.</p><button className="primary full" onClick={() => { const current = balance(currentDb, currentDb.charges); csv('cecla-balance-general.csv', [['Concepto', 'Importe'], ['Total previsto', current.total], ['Total pagado', current.paid], ['Inscripciones pagadas', balance(currentDb, currentDb.charges.filter(c => c.kind === 'registration')).paid], ['Cuotas pagadas', balance(currentDb, currentDb.charges.filter(c => c.kind !== 'registration')).paid], ['Pendiente', current.pending], ['Porcentaje pagado', current.rate.toFixed(2) + '%']]); }}><Download size={16} /> Descargar CSV</button></article>
       </div>

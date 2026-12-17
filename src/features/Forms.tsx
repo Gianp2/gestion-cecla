@@ -3,7 +3,7 @@ import { useToast } from '../components/Toast';
 import { Field } from '../components/UI';
 import {
   type Course, type Student, type Database, type Enrollment, type Charge,
-  MONTH_OPTIONS, cooperadoraMonths, uid, today, round, makeRegistration,
+  MONTH_OPTIONS, cooperadoraMonths, uid, today, round, makeRegistration, money, paymentBreakdownOf, paymentMethodDescription, type PaymentBreakdown,
 } from '../domain/model';
 
 const str = (form: FormData, key: string) => String(form.get(key) || '').trim();
@@ -73,15 +73,75 @@ export function CourseForm({ course, save, close }: { course?: Course; save: (co
   );
 }
 
+const breakdownTotal = (p: PaymentBreakdown) => round(p.cash + p.transfer + p.unspecified);
+
+function PaymentFields({ existing, paid, prefix = '' }: { existing?: Charge; paid: number; prefix?: string }) {
+  const previous = paymentBreakdownOf(existing);
+  const previousPaid = breakdownTotal(previous);
+  const [method, setMethod] = useState('');
+  const [correct, setCorrect] = useState(false);
+  if (!Number.isFinite(paid) || paid <= 0) return null;
+  const delta = round(paid - previousPaid);
+  const correcting = delta < 0 || (delta === 0 && correct);
+  return <div className="registration-fields">
+    <div className="form-section-title">Forma de pago</div>
+    {previousPaid > 0 && existing && <p className="form-help">Pago registrado: {paymentMethodDescription(existing)}.</p>}
+    {delta === 0 && <label className="registration-opt-in"><input type="checkbox" checked={correct} onChange={e => setCorrect(e.target.checked)} /> Corregir la forma de pago registrada</label>}
+    {correcting ? <>
+      <input type="hidden" name={prefix + 'paymentMode'} value="correct" />
+      <p className="form-help">Distribuí el importe pagado acumulado ({money(paid)}). El total de las formas de pago debe coincidir.</p>
+      <div className="form-grid">
+        <Field label="Efectivo ($)"><input name={prefix + 'paymentCash'} type="number" min="0" step="0.01" required defaultValue={previous.cash} /></Field>
+        <Field label="Transferencia ($)"><input name={prefix + 'paymentTransfer'} type="number" min="0" step="0.01" required defaultValue={previous.transfer} /></Field>
+        {previous.unspecified > 0 && <Field label="Histórico sin especificar ($)"><input name={prefix + 'paymentUnknown'} type="number" min="0" max={previous.unspecified} step="0.01" required defaultValue={previous.unspecified} /></Field>}
+      </div>
+    </> : delta > 0 ? <>
+      <Field label={previousPaid > 0 ? 'Forma del pago adicional (' + money(delta) + ')' : '¿Cómo abonó?'}>
+        <select name={prefix + 'paymentMethod'} value={method} onChange={e => setMethod(e.target.value)} required>
+          <option value="">Seleccionar forma de pago</option><option value="cash">Efectivo</option><option value="transfer">Transferencia</option><option value="mixed" disabled={delta < 0.02}>Efectivo y transferencia</option>
+        </select>
+      </Field>
+      {method === 'mixed' && <><Field label="Parte del nuevo pago en efectivo ($)"><input name={prefix + 'paymentCash'} type="number" min="0.01" max={Math.max(0,round(delta - 0.01))} step="0.01" required /></Field><p className="form-help">El resto del nuevo pago se registrará como transferencia.</p></>}
+      {previousPaid > 0 && <p className="form-help">Los importes registrados anteriormente se conservan. Para corregirlos, guardá el nuevo pago y volvé a abrir el concepto.</p>}
+    </> : <p className="form-help">Se conserva la forma de pago anterior.</p>}
+  </div>;
+}
+
+export function readPayment(form: FormData, paid: number, notify: ReturnType<typeof useToast>, existing?: Charge, prefix = ''): PaymentBreakdown | null {
+  const previous = paymentBreakdownOf(existing);
+  const delta = round(paid - breakdownTotal(previous));
+  if (paid === 0) return { cash: 0, transfer: 0, unspecified: 0 };
+  const invalid = () => { notify('warning', 'Revisá la forma de pago: los importes deben coincidir con el total abonado.'); return null; };
+  if (delta < 0 || (delta === 0 && str(form,prefix + 'paymentMode') === 'correct')) {
+    const p = { cash: round(num(form,prefix + 'paymentCash')), transfer: round(num(form,prefix + 'paymentTransfer')), unspecified: round(num(form,prefix + 'paymentUnknown')) };
+    if (Object.values(p).some(v => !Number.isFinite(v) || v < 0) || p.unspecified > previous.unspecified || breakdownTotal(p) !== paid) return invalid();
+    return p;
+  }
+  if (delta === 0) return previous;
+  const method = str(form,prefix + 'paymentMethod');
+  if (method === 'cash') return { ...previous, cash: round(previous.cash + delta) };
+  if (method === 'transfer') return { ...previous, transfer: round(previous.transfer + delta) };
+  if (method === 'mixed') {
+    const cash = round(num(form,prefix + 'paymentCash'));
+    if (!Number.isFinite(cash) || cash <= 0 || cash >= delta) return invalid();
+    return { ...previous, cash: round(previous.cash + cash), transfer: round(previous.transfer + delta - cash) };
+  }
+  notify('warning', 'Seleccioná cómo se abonó el pago.'); return null;
+}
+
 function RegistrationFields({ existing, prefix = '' }: { existing?: Charge; prefix?: string }) {
-  const [payment, setPayment] = useState(existing ? existing.paidAmount >= existing.amount ? 'paid' : existing.paidAmount > 0 ? 'partial' : 'unpaid' : 'unpaid');
+  const [payment, setPayment] = useState(existing ? existing.paidAmount >= existing.amount && existing.amount > 0 ? 'paid' : existing.paidAmount > 0 ? 'partial' : 'unpaid' : 'unpaid');
+  const [amount, setAmount] = useState(String(existing?.amount ?? 10000));
+  const [partial, setPartial] = useState(existing?.paidAmount ? String(existing.paidAmount) : '');
+  const paid = payment === 'paid' ? round(Number(amount)) : payment === 'partial' ? round(Number(partial)) : 0;
   return <div className="registration-fields">
     <div className="form-section-title">Inscripción · pago único por curso</div>
     <div className="form-grid">
-      <Field label="Importe de inscripción ($)"><input name={prefix + 'registrationAmount'} type="number" min="0.01" step="0.01" required defaultValue={existing?.amount ?? 10000} /></Field>
+      <Field label="Importe de inscripción ($)"><input name={prefix + 'registrationAmount'} type="number" min="0.01" step="0.01" required value={amount} onChange={e => setAmount(e.target.value)} /></Field>
       <Field label="Estado de inscripción"><select name={prefix + 'registrationState'} value={payment} onChange={e => setPayment(e.target.value)}><option value="unpaid">No pagó</option><option value="paid">Pagó el total</option><option value="partial">Pagó una parte</option></select></Field>
-      {payment === 'partial' && <Field label="Importe abonado ($)"><input name={prefix + 'registrationPaid'} type="number" min="0.01" step="0.01" required defaultValue={existing?.paidAmount || ''} /></Field>}
+      {payment === 'partial' && <Field label="Importe abonado acumulado ($)"><input name={prefix + 'registrationPaid'} type="number" min="0.01" step="0.01" required value={partial} onChange={e => setPartial(e.target.value)} /></Field>}
     </div>
+    <PaymentFields existing={existing} paid={paid} prefix={prefix} />
     <p className="form-help">No se repite mensualmente. El pago se registra manualmente.</p>
   </div>;
 }
@@ -92,7 +152,10 @@ function readRegistration(form: FormData, enrollment: Enrollment, notify: Return
   if (!Number.isFinite(amount) || amount <= 0 || !Number.isFinite(paid) || (state === 'partial' && (paid <= 0 || paid >= amount))) {
     notify('warning', 'Revisá el importe de inscripción y el pago parcial.'); return null;
   }
-  return { ...makeRegistration(enrollment, amount, paid), ...(existing ? { id: existing.id, period: existing.period } : {}) };
+  const paymentBreakdown = readPayment(form, paid, notify, existing, prefix);
+  if (!paymentBreakdown) return null;
+  const changed = paid !== (existing?.paidAmount ?? 0) || JSON.stringify(paymentBreakdown) !== JSON.stringify(paymentBreakdownOf(existing));
+  return { ...makeRegistration(enrollment, amount, paid), ...(existing ? { id: existing.id, period: existing.period, ...(existing.updatedAt ? { updatedAt: existing.updatedAt } : {}) } : {}), paymentBreakdown, ...(changed ? { updatedAt: new Date().toISOString() } : {}) };
 }
 
 export function StudentForm({ student, save, close, d, courseId }: { student?: Student; save: (student: Student, enrollments?: Enrollment[], registrations?: Charge[]) => void; close: () => void; d: Database; courseId?: string }) {
@@ -259,20 +322,24 @@ export function ChargeStatusForm({ charge, save, close }: { charge: Charge; save
   const notify = useToast();
   const current = charge.paidAmount >= charge.amount && charge.amount > 0 ? 'paid' : charge.paidAmount > 0 ? 'partial' : 'unpaid';
   const [paymentState, setPaymentState] = useState<'unpaid' | 'partial' | 'paid'>(current);
+  const [partialInput, setPartialInput] = useState(charge.paidAmount > 0 && charge.paidAmount < charge.amount ? String(charge.paidAmount) : '');
+  const previewPaid = paymentState === 'paid' ? round(charge.amount) : paymentState === 'partial' ? round(Number(partialInput)) : 0;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const partial = round(num(form, 'paidAmount'));
     let paidAmount = 0;
-    if (paymentState === 'paid') paidAmount = charge.amount;
+    if (paymentState === 'paid') paidAmount = round(charge.amount);
     if (paymentState === 'partial') {
-      if (partial <= 0 || partial >= charge.amount) {
+      if (!Number.isFinite(partial) || partial <= 0 || partial >= charge.amount) {
         notify('warning', 'El pago parcial debe ser mayor a cero y menor al importe total.');
         return;
       }
       paidAmount = partial;
     }
-    save({ ...charge, paidAmount, updatedAt: new Date().toISOString() });
+    const paymentBreakdown = readPayment(form, paidAmount, notify, charge);
+    if (!paymentBreakdown) return;
+    save({ ...charge, paidAmount, paymentBreakdown, updatedAt: new Date().toISOString() });
   }
   return (
     <form onSubmit={submit}>
@@ -283,7 +350,8 @@ export function ChargeStatusForm({ charge, save, close }: { charge: Charge; save
       <Field label="Estado informado por administración"><select value={paymentState} onChange={(event) => setPaymentState(event.target.value as typeof paymentState)}>
         <option value="unpaid">No pagó</option><option value="partial">Pagó una parte</option><option value="paid">Pagó el total</option>
       </select></Field>
-      {paymentState === 'partial' && <Field label="Importe que pagó ($)"><input name="paidAmount" type="number" min="0.01" max={Math.max(0, charge.amount - 0.01)} step="0.01" defaultValue={charge.paidAmount > 0 && charge.paidAmount < charge.amount ? charge.paidAmount : ''} required autoFocus /></Field>}
+      {paymentState === 'partial' && <Field label="Importe abonado acumulado ($)"><input name="paidAmount" type="number" min="0.01" max={Math.max(0, charge.amount - 0.01)} step="0.01" value={partialInput} onChange={e => setPartialInput(e.target.value)} required autoFocus /></Field>}
+      <PaymentFields existing={charge} paid={previewPaid} />
       <p className="hint">Este registro es manual. No se inicia ningún cobro ni se procesa dinero desde el sistema.</p>
       <Actions close={close} label="Guardar estado" />
     </form>
