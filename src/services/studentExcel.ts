@@ -12,6 +12,12 @@ const col = (label: string, width = 20, format?: Column['format']): Column => ({
 const moneyCol = (label: string) => col(label, 17, 'money');
 const hiddenId = (label: string): Column => ({ ...col(label, 38, 'text'), hidden: true });
 const count = (values: string[]) => new Set(values).size;
+const excelString = (value: string) => '"' + value.replace(/"/g, '""') + '"';
+const sheetLink = (tab: string, label = tab) => ({
+  formula: 'HYPERLINK(' + excelString("#'" + tab.replace(/'/g, "''") + "'!A1") + ',' + excelString(label) + ')',
+  result: label,
+});
+
 const compare = (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base', numeric: true });
 const name = (student?: Student) => student ? [student.lastName, student.firstName].filter(Boolean).join(', ') : 'Alumno sin ficha';
 const sum = (charges: Charge[]): Totals => {
@@ -43,30 +49,30 @@ function indexBy<T>(items: T[], key: (item: T) => string) {
 }
 function addTable(book: ExcelJS.Workbook, tab: string, title: string, note: string, columns: Column[], rows: Cell[][]) {
   const sheet = book.addWorksheet(tab, {
-    views: [{ state: 'frozen', ySplit: 4, activeCell: 'A5', showGridLines: false }],
-    properties: { defaultRowHeight: 18, tabColor: { argb: blue } },
+    views: [{ state: 'frozen', ySplit: 4, activeCell: 'A5', showGridLines: false, zoomScale: 90 }],
+    properties: { defaultRowHeight: 29, tabColor: { argb: blue } },
     pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '1:4' },
   });
-  columns.forEach((c, i) => { sheet.getColumn(i + 1).width = c.width; sheet.getColumn(i + 1).hidden = !!c.hidden; });
+  columns.forEach((c, i) => { sheet.getColumn(i + 1).width = c.width + (c.hidden ? 0 : 3); sheet.getColumn(i + 1).hidden = !!c.hidden; });
   const lastVisible = columns.filter(c => !c.hidden).length;
   sheet.mergeCells(1, 1, 1, lastVisible);
   sheet.getCell('A1').value = title;
   sheet.getCell('A1').font = { name: 'Calibri', size: 18, bold: true, color: { argb: 'FFFFFFFF' } };
   sheet.getCell('A1').fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: navy } };
   sheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
-  sheet.getRow(1).height = 32;
+  sheet.getRow(1).height = 43;
   sheet.mergeCells(2, 1, 2, lastVisible);
   sheet.getCell('A2').value = note;
   sheet.getCell('A2').font = { name: 'Calibri', size: 11, color: { argb: 'FF52647B' } };
-  sheet.getCell('A2').alignment = { vertical: 'middle', wrapText: true };
-  sheet.getRow(2).height = 32;
+  sheet.getCell('A2').alignment = { vertical: 'middle', wrapText: true, horizontal: 'left', indent: 1 };
+  sheet.getRow(2).height = 44;
   const header = sheet.getRow(4);
   header.values = columns.map(c => c.label);
-  header.height = 29;
+  header.height = 41;
   header.eachCell(cell => {
     cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: blue } };
-    cell.alignment = { vertical: 'middle', wrapText: true };
+    cell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
   });
   for (const values of rows) {
     const row = sheet.addRow(values);
@@ -74,7 +80,7 @@ function addTable(book: ExcelJS.Workbook, tab: string, title: string, note: stri
     row.eachCell({ includeEmpty: true }, (cell, i) => {
       const c = columns[i - 1];
       cell.font = { name: 'Calibri', size: 11, color: { argb: 'FF25364B' } };
-      cell.alignment = { vertical: 'middle', wrapText: typeof cell.value === 'string', horizontal: typeof cell.value === 'number' ? 'right' : 'left' };
+      cell.alignment = { vertical: 'middle', wrapText: typeof cell.value === 'string', horizontal: typeof cell.value === 'number' ? 'right' : 'left', indent: 1 };
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: row.number % 2 === 0 ? 'FFF0F5FA' : 'FFFFFFFF' } };
       if (c.format === 'money') cell.numFmt = currency;
       if (c.format === 'percent') cell.numFmt = '0.0%';
@@ -88,7 +94,7 @@ function addTable(book: ExcelJS.Workbook, tab: string, title: string, note: stri
         cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: color } };
       }
     });
-    row.height = Math.max(19, Math.min(180, lines * 15 + 5));
+    row.height = Math.max(32, Math.min(400, lines * 17 + 13));
   }
   sheet.autoFilter = { from: { row: 4, column: 1 }, to: { row: Math.max(4, sheet.rowCount), column: lastVisible } };
   return sheet;
@@ -161,15 +167,28 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
     const key = groupKey(c.id, c.year);
     if (!courseGroups.has(key)) courseGroups.set(key, []);
   }
+  // Una pestaña por curso (todos sus ciclos), con nombres cortos y únicos.
+  const courseIds = [...new Set([...db.courses.map(c => c.id), ...db.enrollments.map(e => e.courseId)])]
+    .sort((a,b) => compare(courseName(a),courseName(b)) || compare(a,b));
+  const courseTabs = new Map(courseIds.map((id,i) => {
+    const safe = courseName(id).replace(/[\\/*?:\[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^'+|'+$/g,'');
+    return [id, (`C${String(i+1).padStart(2,'0')} - ` + safe).slice(0,31).replace(/'+$/,'')];
+  }));
   const courseRows: Cell[][] = [...courseGroups.entries()].map(([key,list]) => {
     const [id, year] = JSON.parse(key) as [string,number];
     const c = courses.get(id);
-    return [courseName(id), year, c?.teacher ?? '', count(list.map(e => e.studentId)), ...financial(chargesOf(list)), c ? c.active ? 'Activo' : 'Archivado' : 'Sin ficha', id];
+    return [courseName(id), year, c?.teacher ?? '', count(list.map(e => e.studentId)), ...financial(chargesOf(list)), c ? c.active ? 'Activo' : 'Archivado' : 'Sin ficha', courseTabs.get(id)!, id];
   }).sort((a,b) => compare(String(a[0]),String(b[0])) || Number(a[1])-Number(b[1]));
-  if (missingEnrollment.length) courseRows.push(['Sin inscripción asociada', '', '', 0, ...financial(missingEnrollment), 'Revisar', '']);
-  addTable(book, 'Cursos', 'Cursos · balance por ciclo',
-    'Los alumnos pueden figurar en varios cursos. Para ver nombres, usá Alumnos por curso. ' + snapshot,
-    [col('Curso', 42), col('Ciclo', 10), col('Docente', 29), col('Alumnos vinculados', 17), ...financialColumns, col('Estado curso', 16), hiddenId('ID curso')], courseRows);
+  if (missingEnrollment.length) courseRows.push(['Sin inscripción asociada', '', '', 0, ...financial(missingEnrollment), 'Revisar', 'Pagos y cuotas', '']);
+  const courseSummary = addTable(book, 'Cursos', 'Cursos · balance por ciclo',
+    'Los alumnos pueden figurar en varios cursos. Abrí la hoja individual desde la columna Hoja del curso. ' + snapshot,
+    [col('Curso', 42), col('Ciclo', 10), col('Docente', 29), col('Alumnos vinculados', 17), ...financialColumns, col('Estado curso', 16), col('Hoja del curso', 34), hiddenId('ID curso')], courseRows);
+  for (let i = 0; i < courseRows.length; i++) {
+    const tabName = String(courseRows[i][8]);
+    const target = courseSummary.getCell(i + 5, 9);
+    target.value = sheetLink(tabName);
+    target.font = { name: 'Calibri', size: 11, bold: true, underline: true, color: { argb: blue } };
+  }
 
   addTable(book, 'Alumnos por curso', 'Alumnos por curso · inscripciones',
     'Una fila por inscripción. Ordenado por curso, ciclo y apellido. Incluye inscripciones inactivas.',
@@ -205,6 +224,31 @@ export function buildStudentWorkbook(db: Database, exportedAt = new Date()) {
   addTable(book, 'Pendientes', 'Pendientes · saldos por cobrar',
     'Solo conceptos con saldo positivo. Mes futuro / actual / anterior refiere al período de referencia, no a un vencimiento confirmado.',
     detailCols, sortedCharges.filter(c => sum([c]).pending > 0).map(detailRow));
+
+  const enrollmentByCourse = indexBy(sortedEnrollments, e => e.courseId);
+  const formatMoney = (amount: number) => amount.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' });
+  for (const id of courseIds) {
+    const course = courses.get(id);
+    const list = enrollmentByCourse.get(id) ?? [];
+    const b = sum(chargesOf(list));
+    // Las primeras seis columnas concentran los datos que consulta Tesorería.
+    const sheet = addTable(book, courseTabs.get(id)!, courseName(id),
+      `${course?.teacher ? 'Docente: ' + course.teacher + ' · ' : ''}Alumnos: ${count(list.map(e => e.studentId))} · Total: ${formatMoney(b.total)} · Pagado: ${formatMoney(b.paid)} · Pendiente: ${formatMoney(b.pending)}. Incluye todos los ciclos.`,
+      [...identityCols.slice(0,2), ...financialColumns, col('Estado de pago', 16), col('Ciclo', 11), col('Teléfono', 18, 'text'),
+       col('Inscripción', 16), col('Estado inscripción', 18), moneyCol('Cuota mensual'), col('Meses de referencia', 37), hiddenId('ID alumno'), hiddenId('ID inscripción')],
+      list.map(e => {
+        const s = students.get(e.studentId);
+        const charges = byEnrollment.get(e.id) ?? [];
+        return [name(s), s?.dni ?? '', ...financial(charges), paymentState(charges), e.year, s?.phone ?? '', e.date, e.active ? 'Activa' : 'Inactiva',
+          e.monthlyAmount, monthsLabel(e.referenceMonths) || 'Sin definir', e.studentId, e.id];
+      }));
+    // Volver al resumen por curso con un vínculo interno.
+    const back = sheet.getCell('A3');
+    back.value = sheetLink('Cursos', 'Volver a Cursos');
+    back.font = { name: 'Calibri', size: 11, underline: true, color: { argb: blue } };
+    back.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    sheet.getRow(3).height = 26;
+  }
 
   return book;
 }
