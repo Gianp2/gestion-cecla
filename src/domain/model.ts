@@ -47,6 +47,7 @@ export type Charge = {
 };
 
 export type Database = {
+  revision?: string;
   courses: Course[];
   students: Student[];
   enrollments: Enrollment[];
@@ -121,19 +122,27 @@ export const monthLabel = (period: string) => {
 };
 export const monthsLabel = (months: number[]) => months.slice().sort((a, b) => a - b).map((month) => MONTHS[month - 1]).join(', ');
 
+const nonnegative = (n: number) => Number.isFinite(n) ? Math.max(0, round(n)) : 0;
+export const paidAmountOf = (charge?: Charge) => charge ? Math.min(nonnegative(charge.amount), nonnegative(charge.paidAmount)) : 0;
+
 export function paidFor(_db: Database, chargeId: string, charges?: Charge[]) {
-  const charge = (charges ?? _db.charges).find((item) => item.id === chargeId);
-  return round(Math.max(0, Math.min(charge?.amount ?? 0, charge?.paidAmount ?? 0)));
+  return paidAmountOf((charges ?? _db.charges).find(item => item.id === chargeId));
 }
 
 export function balance(_db: Database, charges: Charge[]) {
-  const total = round(charges.reduce((sum, charge) => sum + Math.max(0, charge.amount || 0), 0));
-  const paid = round(charges.reduce((sum, charge) => sum + paidFor(_db, charge.id, charges), 0));
-  const pending = round(Math.max(0, total - paid));
-  const paidCount = charges.filter((charge) => charge.amount > 0 && paidFor(_db, charge.id, charges) >= charge.amount).length;
-  const partialCount = charges.filter((charge) => paidFor(_db, charge.id, charges) > 0 && paidFor(_db, charge.id, charges) < charge.amount).length;
-  const unpaidCount = charges.filter((charge) => paidFor(_db, charge.id, charges) <= 0).length;
-  return { total, paid, pending, rate: total ? (paid / total) * 100 : 0, paidCount, partialCount, unpaidCount };
+  let total = 0, paid = 0, paidCount = 0, partialCount = 0, unpaidCount = 0;
+  for (const charge of charges) {
+    const amount = nonnegative(charge.amount);
+    const received = paidAmountOf(charge);
+    total += amount; paid += received;
+    if (amount > 0) {
+      if (received >= amount) paidCount++;
+      else if (received > 0) partialCount++;
+      else unpaidCount++;
+    }
+  }
+  total = round(total); paid = round(paid);
+  return { total, paid, pending: round(Math.max(0, total - paid)), rate: total ? paid / total * 100 : 0, paidCount, partialCount, unpaidCount };
 }
 
 export const courseCharges = (db: Database, courseId: string) => db.charges.filter((charge) =>
@@ -161,7 +170,8 @@ export function makeCharges(course: Course, enrollment: Enrollment): Charge[] {
 }
 
 export function status(_db: Database, charge: Charge) {
-  const paid = paidFor(_db, charge.id);
+  const paid = paidAmountOf(charge);
+  if (nonnegative(charge.amount) === 0) return 'Sin importe';
   if (charge.amount > 0 && paid >= charge.amount) return 'Pagada';
   if (paid > 0) return 'Pago parcial';
   return 'Impaga';

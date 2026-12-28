@@ -31,11 +31,13 @@ function MonthPicker({ selected, onChange }: { selected: number[]; onChange: (mo
 }
 
 export function CourseForm({ course, save, close }: { course?: Course; save: (course: Course) => void; close: () => void }) {
+  const notify = useToast();
   const [months, setMonths] = useState<number[]>(cooperadoraMonths(course?.referenceMonths ?? []));
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const year = num(form, 'year');
+    if (!str(form, 'name') || !str(form, 'period') || !Number.isInteger(year) || year < 2000 || year > 2100 || !Number.isFinite(num(form, 'hours')) || num(form, 'hours') < 0 || !Number.isFinite(num(form, 'monthlyAmount')) || num(form, 'monthlyAmount') < 0) { notify('warning', 'Revisá el nombre, período, ciclo y los importes del curso.'); return; }
     save({
       id: course?.id || uid(),
       name: str(form, 'name'),
@@ -191,6 +193,7 @@ export function StudentForm({ student, save, close, d, courseId }: { student?: S
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (!/^[\d.\s-]+$/.test(dniInput) && dniInput !== student?.dni) { notify('warning', 'El DNI debe contener números, sin letras.'); return; }
     if (!dni || (/^0+$/.test(dni) && (!student || dni !== student.dni.replace(/\D/g, '')))) { notify('warning', 'Ingresá un DNI válido, no un número compuesto solo por ceros.'); return; }
     if (ambiguous || (student && matches.some(item => item.id !== student.id))) { notify('warning', 'Hay más de una ficha asociada a ese DNI. Revisá los registros antes de continuar.'); return; }
     if (!existing && (!str(form,'firstName') || !str(form,'lastName') || !str(form,'phone'))) { notify('warning', 'Completá los datos personales.'); return; }
@@ -339,6 +342,7 @@ export function ChargeStatusForm({ charge, save, close }: { charge: Charge; save
     }
     const paymentBreakdown = readPayment(form, paidAmount, notify, charge);
     if (!paymentBreakdown) return;
+    if (paidAmount === charge.paidAmount && JSON.stringify(paymentBreakdown) === JSON.stringify(paymentBreakdownOf(charge))) { close(); return; }
     save({ ...charge, paidAmount, paymentBreakdown, updatedAt: new Date().toISOString() });
   }
   return (

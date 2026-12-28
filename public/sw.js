@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cecla-gestion-shell-v8';
+const CACHE_NAME = 'cecla-gestion-shell-v9';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -31,24 +31,30 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/index.html', copy));
-          return response;
-        })
-        .catch(() => caches.match('/index.html'))
-    );
+    event.respondWith((async () => {
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.headers.get('content-type')?.includes('text/html')) {
+          try { await (await caches.open(CACHE_NAME)).put('/index.html', response.clone()); } catch {}
+        }
+        if (response.status < 500) return response;
+        return await caches.match('/index.html') || response;
+      } catch { return await caches.match('/index.html') || Response.error(); }
+    })());
     return;
   }
 
-  // Only immutable compiled assets and public app icons are cached.
   if (!url.pathname.startsWith('/assets/') && !APP_SHELL.includes(url.pathname)) return;
-  event.respondWith(
-    fetch(request).then(async response => {
-      if (response.ok) { const copy = response.clone(); await caches.open(CACHE_NAME).then(cache => cache.put(request, copy)); }
-      return response;
-    }).catch(() => caches.match(request).then(cached => cached || Response.error()))
-  );
+  event.respondWith((async () => {
+    const immutable = url.pathname.startsWith('/assets/');
+    const cached = await caches.match(request);
+    if (immutable && cached) return cached;
+    try {
+      const response = await fetch(request);
+      if (response.ok && (!immutable || !response.headers.get('content-type')?.includes('text/html'))) {
+        try { await (await caches.open(CACHE_NAME)).put(request, response.clone()); } catch {}
+      }
+      return response.ok ? response : cached || response;
+    } catch { return cached || Response.error(); }
+  })());
 });
