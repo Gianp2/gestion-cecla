@@ -2510,3 +2510,8 @@ dialog .modal-body { overscroll-behavior: contain; }
   .auth-screen { justify-content: flex-start; overflow-y: auto; }
   .auth-card { flex: 0 0 auto; max-height: none; }
 }
+
+/* El contenido no debe desplazarse horizontalmente al pasar al menú móvil. */
+@media (max-width: 760px) {
+  .app-shell .main-shell, .app-shell.sidebar-collapsed .main-shell { margin-left: 0; width: 100%; transition: none; }
+}
